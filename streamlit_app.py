@@ -1896,7 +1896,8 @@ def render_tab_cond():
 
         filter_wash_water_lb_hr = clar.filter_wash_water_lb_hr
 
-        st.markdown("**Water Demand — input table** (flow, target temp, and method are all editable)")
+        st.markdown("**Water Demand — input table** (flows come from the solved plant; "
+                    "target temp and method are editable)")
         demand_defaults = pd.DataFrame([
             {"Demand": "Boiler Feed Water", "Flow (lb/hr)": da.water_in_lb_hr,
              "Target Temp (°F)": da.water_in_deg_F, "Method": "blended"},
@@ -1909,9 +1910,12 @@ def render_tab_cond():
             {"Demand": "Mud Filter Wash Water", "Flow (lb/hr)": filter_wash_water_lb_hr,
              "Target Temp (°F)": 180.0, "Method": "blended"},
         ])
+        # Discard flow overrides saved before this column became read-only.
+        for edits in st.session_state.get("condensate_demand_editor", {}).get("edited_rows", {}).values():
+            edits.pop("Flow (lb/hr)", None)
         demand_df = st.data_editor(
             demand_defaults, hide_index=True, use_container_width=True, num_rows="fixed",
-            key="condensate_demand_editor", disabled=["Demand"],
+            key="condensate_demand_editor", disabled=["Demand", "Flow (lb/hr)"],
             column_config={"Method": st.column_config.SelectboxColumn(options=["blended", "cooled"])},
         )
 
