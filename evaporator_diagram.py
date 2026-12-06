@@ -36,6 +36,9 @@ def plot_set_diagram(
     Draw a process flow diagram for a single EvaporatorSet.
     Returns the matplotlib Figure.
     """
+    # Font size in points for every label in this diagram.
+    FONT_SIZE = 12.0
+
     n     = evap_set.number_of_effects
     evaps = evap_set.evaporator_list
     steam = evap_set.supply_steam
@@ -99,13 +102,13 @@ def plot_set_diagram(
                 zorder=4, clip_on=False)
 
     def lbl(x, y, text, ha='center', va='center',
-            fs=8.5, color='black', bold=False):
+            fs=FONT_SIZE, color='black', bold=False):
         ax.text(x, y, text, ha=ha, va=va, fontsize=fs,
                 color=color, fontweight='bold' if bold else 'normal',
                 clip_on=False, zorder=6)
 
     # ── Title ─────────────────────────────────────────────────────────────
-    lbl(DW / 2, Y_TTL, set_name or 'Evaporator Set', fs=14, bold=True, color='#1c2833')
+    lbl(DW / 2, Y_TTL, set_name or 'Evaporator Set', fs=FONT_SIZE, bold=True, color='#1c2833')
 
     # ── Effect bodies ──────────────────────────────────────────────────────
     for i, (cx, evap) in enumerate(zip(centers, evaps)):
@@ -117,59 +120,59 @@ def plot_set_diagram(
 
         vp = evap.vapor_pressure_psia
 
-        lbl(cx, Y_MID + 1.95, f'Effect {i + 1}',           fs=11,  bold=True, color='#1a3a5c')
-        lbl(cx, Y_MID + 1.32, f'{evap.area_ft2:,.0f} ft²', fs=9,   color='#566573')
+        lbl(cx, Y_MID + 1.95, f'Effect {i + 1}',           fs=FONT_SIZE,  bold=True, color='#1a3a5c')
+        lbl(cx, Y_MID + 1.32, f'{evap.area_ft2:,.0f} ft²', fs=FONT_SIZE,   color='#566573')
 
         # Pressure — psia then psig / Hg-vac
-        lbl(cx, Y_MID + 0.70, f'P: {vp:.2f} psia',  fs=8.5, color='#1a5276')
-        lbl(cx, Y_MID + 0.30, _fmt_p2(vp),           fs=8,   color='#1a5276')
+        lbl(cx, Y_MID + 0.70, f'P: {vp:.2f} psia',  fs=FONT_SIZE, color='#1a5276')
+        lbl(cx, Y_MID + 0.30, _fmt_p2(vp),           fs=FONT_SIZE,   color='#1a5276')
 
         # Temperatures
-        lbl(cx, Y_MID - 0.15, f'Cald: {evap.calandria_side.sat_temp_deg_F:.1f} °F', fs=8, color=SC)
-        lbl(cx, Y_MID - 0.55, f'Juice: {evap.juice_side_out.temp_deg_F:.1f} °F',    fs=8, color=JC)
+        lbl(cx, Y_MID - 0.15, f'Cald: {evap.calandria_side.sat_temp_deg_F:.1f} °F', fs=FONT_SIZE, color=SC)
+        lbl(cx, Y_MID - 0.55, f'Juice: {evap.juice_side_out.temp_deg_F:.1f} °F',    fs=FONT_SIZE, color=JC)
 
         # Boiling point elevation
-        lbl(cx, Y_MID - 0.92, f'BPE: {evap.bpe_juice:.2f} °F', fs=7.5, color='#6c3483')
+        lbl(cx, Y_MID - 0.92, f'BPE: {evap.bpe_juice:.2f} °F', fs=FONT_SIZE, color='#6c3483')
 
         # Heat transfer coefficients
-        lbl(cx, Y_MID - 1.28, f'U = {evap.heat_xfer_U:.1f}', fs=7.5, color='#117a65')
+        lbl(cx, Y_MID - 1.28, f'U = {evap.heat_xfer_U:.1f}', fs=FONT_SIZE, color='#117a65')
         lbl(cx, Y_MID - 1.63,
-            f'Ud = {evap.dessin_U:.1f}  BTU/hr·ft²·°F', fs=7, color='#555555')
+            f'Ud = {evap.dessin_U:.1f}  BTU/hr·ft²·°F', fs=FONT_SIZE, color='#555555')
 
         # Latent heats
         lbl(cx, Y_MID - 1.98,
-            f'hfg stm: {evap.calandria_side.h_fg:.1f} BTU/lb', fs=7, color='#922b21')
+            f'hfg stm: {evap.calandria_side.h_fg:.1f} BTU/lb', fs=FONT_SIZE, color='#922b21')
         lbl(cx, Y_MID - 2.32,
-            f'hfg vap: {evap.juice_side_out.latent_heat_btu_per_lb:.1f} BTU/lb', fs=7, color='#1a5276')
+            f'hfg vap: {evap.juice_side_out.latent_heat_btu_per_lb:.1f} BTU/lb', fs=FONT_SIZE, color='#1a5276')
 
     # ── Supply steam ───────────────────────────────────────────────────────
     if pre_evap:
         # Pre-evap steam from far left
         arr(x_lft, Y_MID, pre_cx - BOX_W / 2, Y_MID, color=SC, lw=2.2)
-        lbl(x_lft, Y_MID + 0.68, 'Supply Steam (Pre)',                                   ha='left', fs=8.5, color=SC, bold=True)
-        lbl(x_lft, Y_MID + 0.28, f'{pre_evap.exhaust_required_lb_per_hr:,.0f} lb/hr',   ha='left', fs=8,   color=SC)
-        lbl(x_lft, Y_MID - 0.10, f'{pre_evap.supply_steam.P_psia:.1f} psia',            ha='left', fs=7.5, color=SC)
-        lbl(x_lft, Y_MID - 0.44, _fmt_p2(pre_evap.supply_steam.P_psia),                 ha='left', fs=7.5, color=SC)
+        lbl(x_lft, Y_MID + 0.68, 'Supply Steam (Pre)',                                   ha='left', fs=FONT_SIZE, color=SC, bold=True)
+        lbl(x_lft, Y_MID + 0.28, f'{pre_evap.exhaust_required_lb_per_hr:,.0f} lb/hr',   ha='left', fs=FONT_SIZE,   color=SC)
+        lbl(x_lft, Y_MID - 0.15, f'{pre_evap.supply_steam.P_psia:.1f} psia',            ha='left', fs=FONT_SIZE, color=SC)
+        lbl(x_lft, Y_MID - 0.49, _fmt_p2(pre_evap.supply_steam.P_psia),                 ha='left', fs=FONT_SIZE, color=SC)
         # Main set steam drops from Y_ROUTE into the gap between pre-evap and effect 1
         x_stm = (pre_cx + centers[0]) / 2
-        seg(x_stm, Y_ROUTE, x_stm, Y_MID, color=SC, lw=2.2)
+        seg(x_stm, Y_ROUTE - 1, x_stm, Y_MID, color=SC, lw=2.2)
         arr(x_stm, Y_MID, centers[0] - BOX_W / 2, Y_MID, color=SC, lw=2.2)
-        lbl(x_stm, Y_ROUTE + 0.55, 'Supply Steam',                        ha='center', fs=8.5, color=SC, bold=True)
-        lbl(x_stm, Y_ROUTE + 0.18, f'{steam.flow_lb_per_hr:,.0f} lb/hr', ha='center', fs=8,   color=SC)
-        lbl(x_stm, Y_ROUTE - 0.18, f'{steam.P_psia:.1f} psia',           ha='center', fs=7.5, color=SC)
-        lbl(x_stm, Y_ROUTE - 0.48, _fmt_p2(steam.P_psia),                ha='center', fs=7.5, color=SC)
+        lbl(x_stm, Y_ROUTE + 0.55, 'Supply Steam',                        ha='center', fs=FONT_SIZE, color=SC, bold=True)
+        lbl(x_stm, Y_ROUTE + 0.18, f'{steam.flow_lb_per_hr:,.0f} lb/hr', ha='center', fs=FONT_SIZE,   color=SC)
+        lbl(x_stm, Y_ROUTE - 0.18, f'{steam.P_psia:.1f} psia',           ha='center', fs=FONT_SIZE, color=SC)
+        lbl(x_stm, Y_ROUTE - 0.48, _fmt_p2(steam.P_psia),                ha='center', fs=FONT_SIZE, color=SC)
     else:
         arr(x_lft, Y_MID, centers[0] - BOX_W / 2, Y_MID, color=SC, lw=2.2)
-        lbl(x_lft, Y_MID + 0.68, 'Supply Steam',                           ha='left', fs=9,   color=SC, bold=True)
-        lbl(x_lft, Y_MID + 0.28, f'{steam.flow_lb_per_hr:,.0f} lb/hr',    ha='left', fs=8.5, color=SC)
-        lbl(x_lft, Y_MID - 0.10, f'{steam.P_psia:.1f} psia',              ha='left', fs=7.5, color=SC)
-        lbl(x_lft, Y_MID - 0.44, _fmt_p2(steam.P_psia),                   ha='left', fs=7.5, color=SC)
+        lbl(x_lft, Y_MID + 0.68, 'Supply Steam',                           ha='left', fs=FONT_SIZE,   color=SC, bold=True)
+        lbl(x_lft, Y_MID + 0.28, f'{steam.flow_lb_per_hr:,.0f} lb/hr',    ha='left', fs=FONT_SIZE, color=SC)
+        lbl(x_lft, Y_MID - 0.15, f'{steam.P_psia:.1f} psia',              ha='left', fs=FONT_SIZE, color=SC)
+        lbl(x_lft, Y_MID - 0.49, _fmt_p2(steam.P_psia),                   ha='left', fs=FONT_SIZE, color=SC)
 
     # ── Condensate ────────────────────────────────────────────────────────
     for i, (cx, evap) in enumerate(zip(centers, evaps)):
         arr(cx, Y_BOT, cx, Y_COND + 0.12, color=CC, lw=1.5)
         lbl(cx, Y_COND - 0.10,
-            f'Condensate\n{evap.condensate_out:,.0f} lb/hr', fs=7.5, color=CC)
+            f'Condensate\n{evap.condensate_out:,.0f} lb/hr', fs=FONT_SIZE, color=CC)
 
     # ── Pre-evaporator body ────────────────────────────────────────────────
     if pre_evap:
@@ -180,26 +183,26 @@ def plot_set_diagram(
         ax.add_patch(rect)
 
         vp_pre = pre_evap.vapor_pressure_psia
-        lbl(pre_cx, Y_MID + 1.95, 'Pre-Evaporator',                                       fs=11,  bold=True, color='#1a3a5c')
-        lbl(pre_cx, Y_MID + 1.32, f'{pre_evap.area_ft2:,.0f} ft²',                        fs=9,   color='#566573')
-        lbl(pre_cx, Y_MID + 0.70, f'P: {vp_pre:.2f} psia',                                fs=8.5, color='#1a5276')
-        lbl(pre_cx, Y_MID + 0.30, _fmt_p2(vp_pre),                                        fs=8,   color='#1a5276')
-        lbl(pre_cx, Y_MID - 0.15, f'Cald: {pre_evap.supply_steam.sat_temp_deg_F:.1f} °F', fs=8,   color=SC)
-        lbl(pre_cx, Y_MID - 0.55, f'Juice: {pre_evap.liquid_temp_deg_F:.1f} °F',          fs=8,   color=JC)
-        lbl(pre_cx, Y_MID - 0.92, f'Ud = {pre_evap.dessin_U:.1f}  BTU/hr·ft²·°F',        fs=7,   color='#555555')
-        lbl(pre_cx, Y_MID - 1.28, f'U ratio = {pre_evap.U_ratio:.3f}',                    fs=7.5, color='#117a65')
+        lbl(pre_cx, Y_MID + 1.95, 'Pre-Evaporator',                                       fs=FONT_SIZE,  bold=True, color='#1a3a5c')
+        lbl(pre_cx, Y_MID + 1.32, f'{pre_evap.area_ft2:,.0f} ft²',                        fs=FONT_SIZE,   color='#566573')
+        lbl(pre_cx, Y_MID + 0.70, f'P: {vp_pre:.2f} psia',                                fs=FONT_SIZE, color='#1a5276')
+        lbl(pre_cx, Y_MID + 0.30, _fmt_p2(vp_pre),                                        fs=FONT_SIZE,   color='#1a5276')
+        lbl(pre_cx, Y_MID - 0.15, f'Cald: {pre_evap.supply_steam.sat_temp_deg_F:.1f} °F', fs=FONT_SIZE,   color=SC)
+        lbl(pre_cx, Y_MID - 0.55, f'Juice: {pre_evap.liquid_temp_deg_F:.1f} °F',          fs=FONT_SIZE,   color=JC)
+        lbl(pre_cx, Y_MID - 0.92, f'Ud = {pre_evap.dessin_U:.1f}  BTU/hr·ft²·°F',        fs=FONT_SIZE,   color='#555555')
+        lbl(pre_cx, Y_MID - 1.28, f'U ratio = {pre_evap.U_ratio:.3f}',                    fs=FONT_SIZE, color='#117a65')
 
         # Pre-evap condensate
         arr(pre_cx, Y_BOT, pre_cx, Y_COND + 0.12, color=CC, lw=1.5)
         lbl(pre_cx, Y_COND - 0.10,
-            f'Condensate\n{pre_evap.exhaust_required_lb_per_hr:,.0f} lb/hr', fs=7.5, color=CC)
+            f'Condensate\n{pre_evap.exhaust_required_lb_per_hr:,.0f} lb/hr', fs=FONT_SIZE, color=CC)
 
         # Pre-evap vapor bleed: exits top, routes LEFT toward heaters/pans
         seg(pre_cx, Y_TOP, pre_cx, Y_BLEED, color=BC, lw=1.8)
         arr(pre_cx, Y_BLEED, x_lft, Y_BLEED, color=BC, lw=1.8, ls='dashed')
-        lbl(x_lft, Y_BLEED + 0.30, 'Bleed → Heaters / Pans',                                ha='left', fs=8.5, color=BC, bold=True)
-        lbl(x_lft, Y_BLEED - 0.08, f'{pre_evap.vapor_bleed_lb_per_hr:,.0f} lb/hr',          ha='left', fs=8,   color=BC)
-        lbl(x_lft, Y_BLEED - 0.38, f'{vp_pre:.2f} psia | {pre_evap.vapor_temp_deg_F:.1f} °F', ha='left', fs=7.5, color=BC)
+        lbl(x_lft, Y_BLEED + 0.30, 'Bleed → Heaters / Pans',                                ha='left', fs=FONT_SIZE, color=BC, bold=True)
+        lbl(x_lft, Y_BLEED - 0.20, f'{pre_evap.vapor_bleed_lb_per_hr:,.0f} lb/hr',          ha='left', fs=FONT_SIZE,   color=BC)
+        lbl(x_lft, Y_BLEED - 0.50, f'{vp_pre:.2f} psia | {pre_evap.vapor_temp_deg_F:.1f} °F', ha='left', fs=FONT_SIZE, color=BC)
 
     # ── Vapor routing: top-centre exit, inverted-U path, then bleed ───────
     for i, (cx, evap) in enumerate(zip(centers, evaps)):
@@ -223,18 +226,18 @@ def plot_set_diagram(
 
             # Labels on segment 2 (horizontal above body i — clear of both bodies)
             mid_x = (cx + x_turn) / 2
-            lbl(mid_x, Y_ROUTE + 0.30, f'Vapor {i + 1}→{i + 2}', fs=8, color=VC, bold=True)
-            lbl(mid_x, Y_ROUTE - 0.12, f'{vapor_fwd:,.0f} lb/hr',  fs=8, color=VC)
+            lbl(mid_x, Y_ROUTE + 0.30, f'Vapor {i + 1}→{i + 2}', fs=FONT_SIZE, color=VC, bold=True)
+            lbl(mid_x, Y_ROUTE - 0.17, f'{vapor_fwd:,.0f} lb/hr',  fs=FONT_SIZE, color=VC)
 
         else:
             # Last body — exits top, routes right to condenser
             seg(cx, Y_TOP, cx, Y_ROUTE, color=VC, lw=1.8)
             arr(cx, Y_ROUTE, x_rgt, Y_ROUTE, color=VC, lw=1.8, ls='dashed')
-            lbl(x_rgt, Y_ROUTE + 0.52, 'To Condenser',             ha='right', fs=9,   color=VC, bold=True)
-            lbl(x_rgt, Y_ROUTE + 0.14, f'{vapor_fwd:,.0f} lb/hr',  ha='right', fs=8.5, color=VC)
+            lbl(x_rgt, Y_ROUTE + 0.52, 'To Condenser',             ha='right', fs=FONT_SIZE,   color=VC, bold=True)
+            lbl(x_rgt, Y_ROUTE + 0.14, f'{vapor_fwd:,.0f} lb/hr',  ha='right', fs=FONT_SIZE, color=VC)
             lbl(x_rgt, Y_ROUTE - 0.22,
                 f'{evap.vapor_pressure_psia:.2f} psia | {evap.vapor_temperature:.1f} °F',
-                ha='right', fs=7.5, color=VC)
+                ha='right', fs=FONT_SIZE, color=VC)
 
         # Vapor bleed — drawn AFTER vapor routing so it renders on top.
         # Exit from slightly LEFT of body top-centre so it never crosses the
@@ -242,8 +245,8 @@ def plot_set_diagram(
         if bleed > 0.1:
             bx = cx - BOX_W * 0.20   # left of centre → clear of the rightward routing
             arr(bx, Y_TOP, bx, Y_BLEED, color=BC, lw=1.5)
-            lbl(bx - 0.18, (Y_TOP + Y_BLEED) / 2 + 0.08,
-                f'Bleed\n{bleed:,.0f} lb/hr', ha='right', fs=7.5, color=BC)
+            lbl(bx+1, Y_BLEED + 0.1,
+                f'Bleed {bleed:,.0f} lb/hr', ha='right', fs=FONT_SIZE, color=BC)
 
         # Incondensable gas bleed — vents right off the calandria, from the SAME point
         # the heating steam/vapor enters (left edge of the body at Y_MID), straight up
@@ -255,7 +258,7 @@ def plot_set_diagram(
             arr(gx, Y_MID, gx, gy, color=GBC, lw=1.5, ls='dashed')
             lbl(gx, gy + 0.10,
                 f'Gas Bleed\n{evap.calandria_bleed_pec:.1f}% | {gas_bleed_flow:,.0f} lb/hr',
-                ha='center', va='bottom', fs=7, color=GBC)
+                ha='center', va='bottom', fs=FONT_SIZE, color=GBC)
 
         # Vessel shell heat loss — not a process stream, so drawn as a short outward
         # arrow from the RIGHT side of the body, well above the gas bleed band so the
@@ -266,7 +269,7 @@ def plot_set_diagram(
             arr(hx0, hy0, hx1, hy1, color=HLC, lw=1.5, ls='dashed')
             lbl(hx1 + 0.10, hy1,
                 f'Heat Loss\n{evap.heat_loss_percent:.1f}% | {evap.heat_loss_btu_per_hr:,.0f} BTU/hr',
-                ha='left', fs=7, color=HLC)
+                ha='left', fs=FONT_SIZE, color=HLC)
 
         # Condensate flash recovery — calandria condensate self-flashes down to the
         # next effect's pressure; the recovered vapor feeds that calandria as extra
@@ -281,55 +284,55 @@ def plot_set_diagram(
                 seg(cx, Y_FLASH, fx, Y_FLASH, color=FVC, lw=1.4, ls='dashed')
                 arr(fx, Y_FLASH, fx, Y_MID - 0.55, color=FVC, lw=1.4, ls='dashed')
                 lbl((cx + fx) / 2, Y_FLASH - 0.25,
-                    f'Flash → Next Calandria\n{flash:,.0f} lb/hr', fs=7, color=FVC)
+                    f'Flash → Next Calandria\n{flash:,.0f} lb/hr', fs=FONT_SIZE, color=FVC)
 
     # ── Juice stream at Y_BOT ─────────────────────────────────────────────
     if pre_evap:
         orig_juice = pre_evap.juice_in
         arr(x_lft, Y_BOT, pre_cx - BOX_W / 2, Y_BOT, color=JC, lw=2.2)
-        lbl(x_lft, Y_BOT + 0.62, 'Juice In',                                              ha='left', fs=9,   color=JC, bold=True)
-        lbl(x_lft, Y_BOT + 0.22, f'{orig_juice.flow_lb_per_hr:,.0f} lb/hr',               ha='left', fs=8.5, color=JC)
+        lbl(x_lft, Y_BOT + 0.62, 'Juice In',                                              ha='left', fs=FONT_SIZE,   color=JC, bold=True)
+        lbl(x_lft, Y_BOT + 0.22, f'{orig_juice.flow_lb_per_hr:,.0f} lb/hr',               ha='left', fs=FONT_SIZE, color=JC)
         lbl(x_lft, Y_BOT - 0.17,
             f'{orig_juice.brix:.2f}° Brix | {orig_juice.temp_deg_F:.1f} °F',
-            ha='left', fs=7.5, color=JC)
+            ha='left', fs=FONT_SIZE, color=JC)
         # Pre-evap juice out → effect 1 — this set's own allocated share of the
         # pre-evaporator's total output, not pre_evap.juice_out (that's the
         # combined total across every set fed from this shared Pre-Evaporator).
         pre_out  = evap_set.juice_in
         mid_pre  = (pre_cx + centers[0]) / 2
         arr(pre_cx + BOX_W / 2, Y_BOT, centers[0] - BOX_W / 2, Y_BOT, color=JC, lw=1.8)
-        lbl(mid_pre, Y_BOT - 0.25, f'{pre_out.flow_lb_per_hr:,.0f} lb/hr', fs=8,   color=JC)
-        lbl(mid_pre, Y_BOT - 0.60, f'{pre_out.brix:.2f}° Brix',            fs=8,   color=JC)
+        lbl(mid_pre, Y_BOT - 0.25, f'{pre_out.flow_lb_per_hr:,.0f} lb/hr', fs=FONT_SIZE,   color=JC)
+        lbl(mid_pre, Y_BOT - 0.60, f'{pre_out.brix:.2f}° Brix',            fs=FONT_SIZE,   color=JC)
     else:
         juice_in = evap_set.juice_in
         arr(x_lft, Y_BOT, centers[0] - BOX_W / 2, Y_BOT, color=JC, lw=2.2)
-        lbl(x_lft, Y_BOT + 0.62, 'Juice In',                                ha='left', fs=9,   color=JC, bold=True)
-        lbl(x_lft, Y_BOT + 0.22, f'{juice_in.flow_lb_per_hr:,.0f} lb/hr',  ha='left', fs=8.5, color=JC)
+        lbl(x_lft, Y_BOT + 0.62, 'Juice In',                                ha='left', fs=FONT_SIZE,   color=JC, bold=True)
+        lbl(x_lft, Y_BOT + 0.22, f'{juice_in.flow_lb_per_hr:,.0f} lb/hr',  ha='left', fs=FONT_SIZE, color=JC)
         lbl(x_lft, Y_BOT - 0.17,
             f'{juice_in.brix:.2f}° Brix | {juice_in.temp_deg_F:.1f} °F',
-            ha='left', fs=7.5, color=JC)
+            ha='left', fs=FONT_SIZE, color=JC)
 
     for i in range(n - 1):
         cx, next_cx = centers[i], centers[i + 1]
         jout  = evaps[i].juice_side_out
         mid_x = (cx + next_cx) / 2
         arr(cx + BOX_W / 2, Y_BOT, next_cx - BOX_W / 2, Y_BOT, color=JC, lw=1.8)
-        lbl(mid_x, Y_BOT - 0.25, f'{jout.flow_lb_per_hr:,.0f} lb/hr', fs=8, color=JC)
-        lbl(mid_x, Y_BOT - 0.60, f'{jout.brix:.2f}° Brix',            fs=8, color=JC)
+        lbl(mid_x, Y_BOT - 0.25, f'{jout.flow_lb_per_hr:,.0f} lb/hr', fs=FONT_SIZE, color=JC)
+        lbl(mid_x, Y_BOT - 0.60, f'{jout.brix:.2f}° Brix',            fs=FONT_SIZE, color=JC)
 
     last_out = evaps[-1].juice_side_out
     arr(centers[-1] + BOX_W / 2, Y_BOT, x_rgt, Y_BOT, color=JC, lw=2.2)
-    lbl(x_rgt, Y_BOT + 0.62, 'Syrup Out',                               ha='right', fs=9,   color=JC, bold=True)
-    lbl(x_rgt, Y_BOT + 0.22, f'{last_out.flow_lb_per_hr:,.0f} lb/hr',  ha='right', fs=8.5, color=JC)
+    lbl(x_rgt, Y_BOT + 0.62, 'Syrup Out',                               ha='right', fs=FONT_SIZE,   color=JC, bold=True)
+    lbl(x_rgt, Y_BOT + 0.22, f'{last_out.flow_lb_per_hr:,.0f} lb/hr',  ha='right', fs=FONT_SIZE, color=JC)
     lbl(x_rgt, Y_BOT - 0.17,
         f'{last_out.brix:.2f}° Brix | {last_out.temp_deg_F:.1f} °F',
-        ha='right', fs=7.5, color=JC)
+        ha='right', fs=FONT_SIZE, color=JC)
 
     # ── Footer ────────────────────────────────────────────────────────────
     u_parts = [f'Eff {i + 1}: U={e.U_ratio:.3f}' for i, e in enumerate(evaps)]
     lbl(DW / 2, Y_FOOT,
         'U Ratios (calc / dessin)  —  ' + '   |   '.join(u_parts),
-        fs=8, color='#666666')
+        fs=FONT_SIZE, color='#666666')
 
     fig.tight_layout(pad=0.4)
     if save_path:
@@ -346,6 +349,9 @@ def plot_pre_diagram(
     save_path: str = None,
 ) -> plt.Figure:
     """Draw a PFD for a single-effect PreEvaporator."""
+    # Font size in points for every label in this diagram.
+    FONT_SIZE = 14.0
+
     SC = '#c0392b'
     VC = '#d35400'
     JC = '#154360'
@@ -388,13 +394,13 @@ def plot_pre_diagram(
     def seg(x1, y1, x2, y2, color, lw=1.8, ls='solid'):
         ax.plot([x1, x2], [y1, y2], color=color, lw=lw, ls=ls, zorder=4, clip_on=False)
 
-    def lbl(x, y, text, ha='center', va='center', fs=8.5, color='black', bold=False):
+    def lbl(x, y, text, ha='center', va='center', fs=FONT_SIZE, color='black', bold=False): # fs = font size
         ax.text(x, y, text, ha=ha, va=va, fontsize=fs,
                 color=color, fontweight='bold' if bold else 'normal',
                 clip_on=False, zorder=6)
 
     # Title
-    lbl(DW / 2, Y_TTL, pre_name, fs=14, bold=True, color='#1c2833')
+    lbl(DW / 2, Y_TTL, pre_name, fs=FONT_SIZE, bold=True, color='#1c2833')
 
     # Body
     rect = mpatches.FancyBboxPatch(
@@ -404,59 +410,59 @@ def plot_pre_diagram(
     ax.add_patch(rect)
 
     # Labels inside body
-    lbl(cx, Y_MID + 1.95, 'Pre Evaporator',             fs=11, bold=True, color='#1a3a5c')
-    lbl(cx, Y_MID + 1.32, f'{pre.area_ft2:,.0f} ft²',   fs=9,  color='#566573')
-    lbl(cx, Y_MID + 0.70, f'P: {pre.vapor_pressure_psia:.2f} psia', fs=8.5, color='#1a5276')
-    lbl(cx, Y_MID + 0.30, _fmt_p2(pre.vapor_pressure_psia),          fs=8,   color='#1a5276')
-    lbl(cx, Y_MID - 0.15, f'Cald: {pre.supply_steam.sat_temp_deg_F:.1f} °F', fs=8, color=SC)
-    lbl(cx, Y_MID - 0.55, f'Juice: {pre.liquid_temp_deg_F:.1f} °F',          fs=8, color=JC)
-    lbl(cx, Y_MID - 1.28, f'Ud = {pre.dessin_U:.1f}  BTU/hr·ft²·°F',        fs=7.5, color='#555555')
-    lbl(cx, Y_MID - 1.68, f'hfg stm: {pre.supply_steam.h_fg:.1f} BTU/lb',   fs=7,   color='#922b21')
+    lbl(cx, Y_MID + 1.95, 'Pre Evaporator',             fs=FONT_SIZE, bold=True, color='#1a3a5c')
+    lbl(cx, Y_MID + 1.32, f'{pre.area_ft2:,.0f} ft²',   fs=FONT_SIZE,  color='#566573')
+    lbl(cx, Y_MID + 0.70, f'P: {pre.vapor_pressure_psia:.2f} psia', fs=FONT_SIZE, color='#1a5276')
+    lbl(cx, Y_MID + 0.30, _fmt_p2(pre.vapor_pressure_psia),          fs=FONT_SIZE,   color='#1a5276')
+    lbl(cx, Y_MID - 0.15, f'Cald: {pre.supply_steam.sat_temp_deg_F:.1f} °F', fs=FONT_SIZE, color=SC)
+    lbl(cx, Y_MID - 0.55, f'Juice: {pre.liquid_temp_deg_F:.1f} °F',          fs=FONT_SIZE, color=JC)
+    lbl(cx, Y_MID - 1.28, f'Ud = {pre.dessin_U:.1f}  BTU/hr·ft²·°F',        fs=FONT_SIZE, color='#555555')
+    lbl(cx, Y_MID - 1.68, f'hfg stm: {pre.supply_steam.h_fg:.1f} BTU/lb',   fs=FONT_SIZE,   color='#922b21')
 
     # Supply steam (enters left side)
     arr(x_lft, Y_MID, cx - BOX_W / 2, Y_MID, color=SC, lw=2.2)
-    lbl(x_lft, Y_MID + 0.68, 'Supply Steam',                                    ha='left', fs=9,   color=SC, bold=True)
-    lbl(x_lft, Y_MID + 0.28, f'{pre.exhaust_required_lb_per_hr:,.0f} lb/hr',   ha='left', fs=8.5, color=SC)
-    lbl(x_lft, Y_MID - 0.10, f'{pre.supply_steam.P_psia:.1f} psia',            ha='left', fs=7.5, color=SC)
-    lbl(x_lft, Y_MID - 0.44, _fmt_p2(pre.supply_steam.P_psia),                 ha='left', fs=7.5, color=SC)
+    lbl(x_lft, Y_MID + 0.68, 'Supply Steam',                                    ha='left', fs=FONT_SIZE,   color=SC, bold=True)
+    lbl(x_lft, Y_MID + 0.28, f'{pre.exhaust_required_lb_per_hr:,.0f} lb/hr',   ha='left', fs=FONT_SIZE, color=SC)
+    lbl(x_lft, Y_MID - 0.15, f'{pre.supply_steam.P_psia:.1f} psia',            ha='left', fs=FONT_SIZE, color=SC)
+    lbl(x_lft, Y_MID - 0.49, _fmt_p2(pre.supply_steam.P_psia),                 ha='left', fs=FONT_SIZE, color=SC)
 
     # Condensate exits bottom of body
     arr(cx, Y_BOT, cx, Y_COND + 0.12, color=CC, lw=1.5)
     lbl(cx, Y_COND - 0.10,
-        f'Condensate\n{pre.exhaust_required_lb_per_hr:,.0f} lb/hr', fs=7.5, color=CC)
+        f'Condensate\n{pre.exhaust_required_lb_per_hr:,.0f} lb/hr', fs=FONT_SIZE, color=CC)
 
     # V1 vapor bleed exits top, routes right (dashed — to V1 header)
     bx = cx - BOX_W * 0.10
     seg(bx, Y_TOP, bx, Y_ROUTE, color=BC, lw=1.8)
     arr(bx, Y_ROUTE, x_rgt, Y_ROUTE, color=BC, lw=1.8, ls='dashed')
-    lbl(x_rgt, Y_ROUTE + 0.52, 'V1 Vapor Bleed',                            ha='right', fs=9,   color=BC, bold=True)
-    lbl(x_rgt, Y_ROUTE + 0.14, f'{pre.vapor_bleed_lb_per_hr:,.0f} lb/hr',   ha='right', fs=8.5, color=BC)
+    lbl(x_rgt, Y_ROUTE + 0.52, 'V1 Vapor Bleed',                            ha='right', fs=FONT_SIZE,   color=BC, bold=True)
+    lbl(x_rgt, Y_ROUTE + 0.14, f'{pre.vapor_bleed_lb_per_hr:,.0f} lb/hr',   ha='right', fs=FONT_SIZE, color=BC)
     lbl(x_rgt, Y_ROUTE - 0.22,
         f'{pre.vapor_pressure_psia:.2f} psia  |  {pre.vapor_temp_deg_F:.1f} °F',
-        ha='right', fs=7.5, color=BC)
+        ha='right', fs=FONT_SIZE, color=BC)
 
     # Juice In (bottom left)
     arr(x_lft, Y_BOT, cx - BOX_W / 2, Y_BOT, color=JC, lw=2.2)
-    lbl(x_lft, Y_BOT + 0.62, 'Juice In',                                             ha='left', fs=9,   color=JC, bold=True)
-    lbl(x_lft, Y_BOT + 0.22, f'{pre.juice_in.flow_lb_per_hr:,.0f} lb/hr',           ha='left', fs=8.5, color=JC)
+    lbl(x_lft, Y_BOT + 0.62, 'Juice In',                                             ha='left', fs=FONT_SIZE,   color=JC, bold=True)
+    lbl(x_lft, Y_BOT + 0.22, f'{pre.juice_in.flow_lb_per_hr:,.0f} lb/hr',           ha='left', fs=FONT_SIZE, color=JC)
     lbl(x_lft, Y_BOT - 0.17,
         f'{pre.juice_in.brix:.2f}° Brix  |  {pre.juice_in.temp_deg_F:.1f} °F',
-        ha='left', fs=7.5, color=JC)
+        ha='left', fs=FONT_SIZE, color=JC)
 
     # Juice Out (bottom right)
     arr(cx + BOX_W / 2, Y_BOT, x_rgt, Y_BOT, color=JC, lw=2.2)
-    lbl(x_rgt, Y_BOT + 0.62, 'Juice Out',                                            ha='right', fs=9,   color=JC, bold=True)
-    lbl(x_rgt, Y_BOT + 0.22, f'{pre.juice_out.flow_lb_per_hr:,.0f} lb/hr',          ha='right', fs=8.5, color=JC)
+    lbl(x_rgt, Y_BOT + 0.62, 'Juice Out',                                            ha='right', fs=FONT_SIZE,   color=JC, bold=True)
+    lbl(x_rgt, Y_BOT + 0.22, f'{pre.juice_out.flow_lb_per_hr:,.0f} lb/hr',          ha='right', fs=FONT_SIZE, color=JC)
     lbl(x_rgt, Y_BOT - 0.17,
         f'{pre.juice_out.brix:.2f}° Brix  |  {pre.juice_out.temp_deg_F:.1f} °F',
-        ha='right', fs=7.5, color=JC)
+        ha='right', fs=FONT_SIZE, color=JC)
 
     # Footer
     lbl(DW / 2, Y_FOOT,
         f'Heat Duty: {pre.heat_duty_btu_per_hr:,.0f} BTU/hr   |   '
         f'U dessin: {pre.dessin_U:.1f} BTU/hr·ft²·°F   |   '
         f'Area: {pre.area_ft2:,.0f} ft²',
-        fs=8, color='#666666')
+        fs=FONT_SIZE, color='#666666')
 
     fig.tight_layout(pad=0.4)
     if save_path:
