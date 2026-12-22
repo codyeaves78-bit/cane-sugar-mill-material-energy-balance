@@ -1,9 +1,7 @@
 # Process flow diagram for FourBoilingDoubleMagma objects.
 #
-# The drawing carries NO data — every process stream gets a small numbered
-# tag, and a table under the diagram lists each stream's flow, brix, and
-# purity. Fresh water additions (wash, dilution, mingler, remelt water) are
-# not drawn; the table footer shows the total.
+# Main streams show flow, Brix, and purity; internal splits retain tags only.
+# Massecuite properties appear inside each pan. Tables are optional.
 #
 # Topology (matches FourBoilingDoubleMagma._solve):
 #   syrup+remelts -> A1 / A2 / Grain    A1 mol -> A2 / B / Grain
@@ -46,8 +44,8 @@ def _collect_streams(fb):
         return pan.massecuite_flow_lb_hr, pan.masse_brix, pan.masse_purity
 
     rows = [
-        (1,  "Syrup from Evaporators",   fb.syrup.flow_lb_per_hr, fb.syrup.brix, fb.syrup.purity),
-        (2,  "Remelt Return to Syrup",   rm_flow, rm_brix, rm_purity),
+        (1,  "Syrup",   fb.syrup.flow_lb_per_hr, fb.syrup.brix, fb.syrup.purity),
+        (2,  "Remelt",   rm_flow, rm_brix, rm_purity),
         (3,  "Syrup to A1 Pans",         split(saf, fb.syrup_to_A1_pans_pct), saf.brix, saf.purity),
         (4,  "Syrup to A2 Pans",         split(saf, fb.syrup_to_A2_pans_pct), saf.brix, saf.purity),
         (5,  "Syrup to Grain Pans",      split(saf, fb.syrup_to_grain_pct),   saf.brix, saf.purity),
@@ -131,11 +129,10 @@ def _collect_water(fb):
 
 
 def plot_four_boiling(fb, show: bool = True, save_path: str = None,
-                      include_table: bool = True) -> plt.Figure:
-    """Draw the four-boiling double-magma PFD, with a stream table below
-    unless include_table=False (diagram only, e.g. for embedding in Excel
-    where the table lives in cells instead)."""
+                      include_table: bool = False) -> plt.Figure:
+    """Draw the annotated pan-floor PFD, with optional stream tables."""
     DW, DH = 27.0, 15.8
+    stream_rows = {r[0]: r for r in _collect_streams(fb)}
 
     # ── Colors by stream type ─────────────────────────────────────────────
     SYRC = '#1e8449'   # syrup / feed
@@ -149,18 +146,21 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
     GRAY = '#5d6d7e'
 
     if include_table:
-        fig = plt.figure(figsize=(19.5, 20.2))
-        gs  = fig.add_gridspec(2, 1, height_ratios=[11.4, 8.8], hspace=0.03)
+        fig = plt.figure(figsize=(24.0, 35.0), dpi=600)
+        gs  = fig.add_gridspec(3, 1, height_ratios=[13.7, 8.8, 2.8], hspace=0.03)
         ax  = fig.add_subplot(gs[0])
         axt = fig.add_subplot(gs[1])
         axt.axis('off')
+        axs = fig.add_subplot(gs[2])
+        axs.axis('off')
     else:
-        fig, ax = plt.subplots(figsize=(19.5, 11.6))
+        fig, ax = plt.subplots(figsize=(24.0, 13.5), dpi=600)
         axt = None
+        fig.subplots_adjust(left=0.015, right=0.99, bottom=0.02, top=0.99)
     fig.patch.set_facecolor('#f8f9fa')
 
-    ax.set_xlim(0, DW)
-    ax.set_ylim(0, DH)
+    ax.set_xlim(-2.0, DW + 2.5)
+    ax.set_ylim(-1.1, DH + 0.15)
     ax.set_aspect('equal')
     ax.axis('off')
 
@@ -182,7 +182,7 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
     def tag(x, y, num, color):
         ax.add_patch(mpatches.Circle((x, y), 0.30, facecolor='white',
                                      edgecolor=color, lw=1.6, zorder=6))
-        ax.text(x, y, str(num), ha='center', va='center', fontsize=7.5,
+        ax.text(x, y, str(num), ha='center', va='center', fontsize=10.5,
                 fontweight='bold', color=color, zorder=7)
 
     def lbl(x, y, text, fs=9, color='#1c2833', bold=False, ha='center', va='center'):
@@ -196,27 +196,32 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
                (cx + h, y0 + 1.7), (cx + h, y0)]
         ax.add_patch(mpatches.Polygon(pts, closed=True, facecolor=EQ_FC,
                                       edgecolor=EQ_EC, lw=2.0, zorder=2))
-        lbl(cx, y0 + 1.0, name, fs=12, bold=True, color='#1a3a5c')
+        number = {'A1': 6, 'A2': 12, 'B': 17, 'Grain': 26, 'C': 27}[name]
+        row = stream_rows[number]
+        lbl(cx, y0 + 1.55, name, fs=12, bold=True, color='#1a3a5c')
+        lbl(cx, y0 + 0.70,
+            f'Massecuite [{number}]\n{row[2]:,.0f} lb/hr\n'
+            f'Brix: {row[3]:.2f}%\nPurity: {row[4]:.1f}%', fs=12, color='#1a3a5c')
 
     def cen(cx, y0, name):
         pts = [(cx - 0.85, y0 + 1.0), (cx + 0.85, y0 + 1.0),
                (cx + 0.45, y0), (cx - 0.45, y0)]
         ax.add_patch(mpatches.Polygon(pts, closed=True, facecolor=EQ_FC,
                                       edgecolor=EQ_EC, lw=1.8, zorder=2))
-        lbl(cx + 1.05, y0 + 0.62, name, fs=7.5, color=GRAY, ha='left')
+        lbl(cx, y0 + 0.5, name, fs=10.5, color=GRAY, ha='center', va='center')
 
     def mingler(cx, cy, name):
         ax.add_patch(mpatches.Rectangle((cx - 0.8, cy - 0.25), 1.6, 0.5,
                                         facecolor='white', edgecolor=EQ_EC,
-                                        lw=1.6, hatch='//', zorder=2))
-        lbl(cx + 0.95, cy, name, fs=7.5, color=GRAY, ha='left')
+                                        lw=1.6, zorder=2))
+        lbl(cx, cy, name, fs=10.5, color=GRAY, ha='center', va='center')
 
     def tank(cx, cy, w, h, name):
         # open-top tank
         ax.plot([cx - w/2, cx - w/2, cx + w/2, cx + w/2],
                 [cy + h/2, cy - h/2, cy - h/2, cy + h/2],
                 color=EQ_EC, lw=1.8, zorder=2)
-        lbl(cx, cy, name, fs=7.5, color=GRAY)
+        lbl(cx, cy, name, fs=10.5, color=GRAY)
 
     def heatx_box(cx, cy, name):
         s = 0.42
@@ -224,13 +229,13 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
                                         facecolor='white', edgecolor=EQ_EC, lw=1.6, zorder=2))
         ax.plot([cx - s, cx + s], [cy - s, cy + s], color=EQ_EC, lw=1.0, zorder=3)
         ax.plot([cx - s, cx + s], [cy + s, cy - s], color=EQ_EC, lw=1.0, zorder=3)
-        lbl(cx + 0.65, cy, name, fs=7.5, color=GRAY, ha='left')
+        lbl(cx + 0.65, cy, name, fs=10.5, color=GRAY, ha='left')
 
     def reheater(cx, cy, name):
         ax.add_patch(mpatches.Circle((cx, cy), 0.45, facecolor='white',
                                      edgecolor=EQ_EC, lw=1.6, zorder=2))
         lbl(cx, cy, '~', fs=13, color=EQ_EC, bold=True)
-        lbl(cx + 0.65, cy, name, fs=7.5, color=GRAY, ha='left')
+        lbl(cx + 0.65, cy, name, fs=10.5, color=GRAY, ha='left')
 
     # ── Equipment placement ───────────────────────────────────────────────
     PX = {'A1': 4.0, 'A2': 9.0, 'B': 14.0, 'GR': 18.5, 'C': 23.0}
@@ -259,8 +264,6 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
     # ══ Streams ═══════════════════════════════════════════════════════════
     # 1 syrup from evaporators, 2 remelt return joining it, 34 combined feed
     seg([(0.5, Y_SYR), (18.25, Y_SYR)], SYRC, lw=2.2)
-    lbl(0.5, Y_SYR + 0.45, 'Syrup from Evaporators', fs=9.5, bold=True,
-        color=SYRC, ha='left')
     tag(0.8, Y_SYR, 1, SYRC)
     dot(1.3, Y_SYR, SYRC)
     seg([(12.6, 1.65), (1.3, 1.65), (1.3, Y_SYR - 0.5)], RMC)
@@ -274,7 +277,8 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
         tag(x, 13.05, t, SYRC)
 
     # 20/21 B magma footings along the very top
-    seg([(PX['B'], 4.6), (2.0, 4.6), (2.0, Y_BTOP), (PX['A2'] + 0.25, Y_BTOP)], MAGC)
+    y_dot_b_magma = 3.6
+    seg([(PX['B'], y_dot_b_magma), (2.0, y_dot_b_magma), (2.0, Y_BTOP), (PX['A2'] + 0.25, Y_BTOP)], MAGC)
     dot(PX['A1'] + 0.25, Y_BTOP, MAGC)
     arr(PX['A1'] + 0.25, Y_BTOP, PX['A1'] + 0.25, NECK, MAGC)
     arr(PX['A2'] + 0.25, Y_BTOP, PX['A2'] + 0.25, NECK, MAGC)
@@ -302,13 +306,12 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
     seg([(PX['A1'], CEN0), (PX['A1'], 1.1)], SUGC, lw=2.0)
     dot(PX['A1'], 1.1, SUGC)
     arr(2.2, 1.1, 2.2, 0.35, SUGC, lw=2.2)
-    lbl(2.2, 0.12, 'Raw Sugar', fs=10, bold=True, color=SUGC)
     tag(PX['A1'], 3.0, 7, SUGC)
     tag(PX['A2'], 3.0, 13, SUGC)
     tag(3.3, 1.1, 33, SUGC)
 
     # 8..11 A1 molasses (diluted) splits: A2 pan, Grain, B
-    y1 = 6.2
+    y1 = 6.3
     seg([(PX['A1'] + 0.8, CEN0 + 0.45), (PX['A1'] + 1.5, CEN0 + 0.45),
          (PX['A1'] + 1.5, y1), (16.2, y1)], MOLC)
     tag(6.6, y1, 8, MOLC)
@@ -330,8 +333,8 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
          (PX['A2'] + 1.5, y2), (16.6, y2)], MOLC)
     tag(11.2, y2, 14, MOLC)
     dot(12.3, y2, MOLC)                                  # -> B
-    seg([(12.3, y2), (12.3, 11.2)], MOLC)
-    arr(12.3, 11.2, PX['B'] - 1.2, 11.2, MOLC)
+    seg([(12.3, y2), (12.3, 10.2)], MOLC)
+    arr(12.3, 10.2, PX['B'] - 1.2, 10.2, MOLC)
     tag(12.3, 8.7, 15, MOLC)
     seg([(16.6, y2), (16.6, 11.15)], MOLC)               # -> Grain
     arr(16.6, 11.15, PX['GR'] - 1.2, 11.15, MOLC)
@@ -351,24 +354,25 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
     tag(21.0, 8.5, 25, MOLC)
 
     # 26 grain massecuite -> C pan
-    seg([(PX['GR'], Y0), (PX['GR'], 9.0), (21.4, 9.0), (21.4, 11.3)], MASC)
-    arr(21.4, 11.3, PX['C'] - 1.2, 11.3, MASC)
+    seg([(PX['GR'], Y0), (PX['GR'], 9.0), (20.4, 9.0), (20.4, 11.3)], MASC)
+    arr(20.4, 11.3, PX['C'] - 1.2, 11.3, MASC)
     tag(19.8, 9.0, 26, MASC)
 
     # 18/19/22 B sugar -> mingler -> magma -> junction (footings + remelt)
+    
     arr(PX['B'], CEN0, PX['B'], 6.2, SUGC)
     tag(PX['B'], 6.6, 18, SUGC)
-    seg([(PX['B'], 5.7), (PX['B'], 4.6)], MAGC)
+    seg([(PX['B'], 5.7), (PX['B'], y_dot_b_magma)], MAGC)
     tag(PX['B'], 5.15, 19, MAGC)
-    dot(PX['B'], 4.6, MAGC)
-    arr(PX['B'], 4.6, PX['B'], 2.1, MAGC)                # -> remelt tank top
-    tag(PX['B'], 3.2, 22, MAGC)
+    dot(PX['B'], y_dot_b_magma, MAGC)
+    arr(PX['B'], y_dot_b_magma, PX['B'], 2.1, MAGC)                # -> remelt tank top
+    tag(PX['B'], 3.0, 22, MAGC)
 
     # 28/29/31 C sugar -> mingler -> magma -> junction (B footing + remelt)
     arr(PX['C'], 4.4, PX['C'], 3.55, SUGC)
     tag(PX['C'], 3.95, 28, SUGC)
     seg([(PX['C'], 3.05), (PX['C'], 2.6)], MAGC)
-    tag(PX['C'] - 0.55, 2.82, 29, MAGC)
+    tag(PX['C'], 2.82, 29, MAGC)
     dot(PX['C'], 2.6, MAGC)
     seg([(PX['C'], 2.6), (PX['C'], 0.6), (15.0, 0.6), (15.0, 1.65)], MAGC)
     arr(15.0, 1.65, 14.4, 1.65, MAGC)
@@ -376,8 +380,25 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
 
     # 32 final molasses out
     arr(PX['C'] + 0.85, 4.85, 26.6, 4.85, FINC, lw=2.2)
-    lbl(26.3, 5.55, 'Final\nMolasses', fs=9.5, bold=True, color=FINC)
     tag(25.2, 4.85, 32, FINC)
+
+    # Show full data for main streams; leave internal split paths tagged only.
+    full_labels = {
+        1: (1.0, 14.55, SYRC, 'right'),
+        2: (0.8, 7.8, RMC, 'right'),
+        8: (6.4, 5.15, MOLC, 'center'),
+        14: (11.05, 4.4, MOLC, 'center'),
+        23: (18.5, 4.1, MOLC, 'center'),
+        19: (15.5, 3.7, '#806600', 'center'),
+        29: (26.0, 2.5, '#806600', 'left'),
+        32: (26.0, 4.0, FINC, 'left'),
+        33: (2.2, -0.35, SUGC, 'center'),
+    }
+    for number, (x, y, color, align) in full_labels.items():
+        _, name, flow, brix, purity = stream_rows[number]
+        lbl(x, y, f'{name} [{number}]\n{flow:,.0f} lb/hr\n'
+            f'Brix: {brix:.2f}%\nPurity: {purity:.1f}%',
+            fs=12, color=color, ha=align)
 
     lbl(DW / 2, DH - 0.15, 'Four Boiling Double Magma — Pan Floor PFD',
         fs=15, bold=True)
@@ -385,14 +406,14 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
     # ══ Stream table ══════════════════════════════════════════════════════
     if not include_table:
         if save_path:
-            fig.savefig(save_path, dpi=170, bbox_inches='tight')
+            fig.savefig(save_path, dpi=600, bbox_inches='tight')
         if show:
             plt.show()
         return fig
 
     def style(tab, name_col):
         tab.auto_set_font_size(False)
-        tab.set_fontsize(8.5)
+        tab.set_fontsize(16)
         for (r, c), cell in tab.get_celld().items():
             cell.set_edgecolor('#bfbfbf')
             if r == 0:
@@ -420,7 +441,7 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
     # ── Streams not shown: water additions & evaporation ─────────────────
     wleft, wright, (total_in, total_evap) = _collect_water(fb)
     axt.text(0.5, 0.405, 'STREAMS NOT SHOWN — WATER', transform=axt.transAxes,
-             fontsize=10.5, fontweight='bold', color='#305496', ha='center')
+             fontsize=12, fontweight='bold', color='#305496', ha='center')
 
     wcols = ['Stream', 'Flow (lb/hr)']
     for block, bbox in [(wleft,  [0.01, 0.055, 0.47, 0.33]),
@@ -433,10 +454,23 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
     axt.text(0.01, 0.008,
              f'Total fresh water in (wash + mingler + remelt + dilution) = {total_in:,.0f} lb/hr'
              f'        Total water evaporated (all pans) = {total_evap:,.0f} lb/hr',
-             transform=axt.transAxes, fontsize=9, color='#1c2833', fontweight='bold')
+             transform=axt.transAxes, fontsize=12, color='#1c2833', fontweight='bold')
+
+    steam_types = {0: 'Exhaust', 1: 'V1', 2: 'V2', 3: 'V3', 4: 'V4'}
+    pans = [('A1', fb.A1_pans), ('A2', fb.A2_pans), ('B', fb.B_pans),
+            ('Grain', fb.grain_pans), ('C', fb.C_pans)]
+    steam_cells = [[name, steam_types.get(pan.steam_type, str(pan.steam_type)),
+                    f'{pan.steam_flow_lb_hr:,.0f}'] for name, pan in pans]
+    steam_cells.append(['TOTAL', '', f'{sum(pan.steam_flow_lb_hr for _, pan in pans):,.0f}'])
+    axs.text(0.5, 0.96, 'PAN HEATING STEAM', transform=axs.transAxes,
+             fontsize=12, fontweight='bold', color='#305496', ha='center')
+    tab = axs.table(cellText=steam_cells, colLabels=['Pan', 'Steam Type', 'Flow (lb/hr)'],
+                    cellLoc='right', bbox=[0.25, 0.04, 0.50, 0.82])
+    style(tab, name_col=0)
+    tab.auto_set_column_width([0, 1, 2])
 
     if save_path:
-        fig.savefig(save_path, dpi=170, bbox_inches='tight')
+        fig.savefig(save_path, dpi=600, bbox_inches='tight')
     if show:
         plt.show()
     return fig

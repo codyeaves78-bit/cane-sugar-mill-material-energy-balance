@@ -319,7 +319,7 @@ class FourBoilingDoubleMagma:
         self._b_remelt        = b_remelt
         self._c_remelt        = c_remelt
 
-    def generate_pfd(self, show=True, save_path=None, include_table=True):
+    def generate_pfd(self, show=True, save_path=None, include_table=False):
         """Generate a process flow diagram with a stream table. Returns the Figure."""
         from four_boiling_diagram import plot_four_boiling
         return plot_four_boiling(self, show=show, save_path=save_path,
