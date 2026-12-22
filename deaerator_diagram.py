@@ -70,40 +70,40 @@ def plot_deaerator_diagram(
         boxstyle='round,pad=0.06', lw=2.0,
         edgecolor=BOX_EC, facecolor=BOX_FC, zorder=3)
     ax.add_patch(rect)
-
+    size_of_font = 12
     # Labels inside body
-    lbl(cx, Y_MID + 1.60, 'Deaerator',                                     fs=11,  bold=True, color='#1a3a5c')
-    lbl(cx, Y_MID + 1.00, f'{da.psia:.2f} psia',                           fs=9,   color='#566573')
-    lbl(cx, Y_MID + 0.60, f'{da.psia - 14.696:.2f} psig',                  fs=8,   color='#566573')
-    lbl(cx, Y_MID + 0.05, f'T_sat: {da._water_out_state.T:.1f} °F',        fs=8.5, color=JC)
-    lbl(cx, Y_MID - 0.40, f'Steam h_fg: {da._steam_state.h_fg:.1f} BTU/lb', fs=7.5, color=SC)
-    lbl(cx, Y_MID - 0.80, f'Vent: {da.vent_pct:.1f} %',                    fs=7.5, color=BC)
+    lbl(cx, Y_MID + 1.60, 'Deaerator',                                     fs=size_of_font,  bold=True, color='#1a3a5c')
+    lbl(cx, Y_MID + 1.00, f'{da.psia:.2f} psia',                           fs=size_of_font,   color='#566573')
+    lbl(cx, Y_MID + 0.60, f'{da.psia - 14.696:.2f} psig',                  fs=size_of_font,   color='#566573')
+    lbl(cx, Y_MID + 0.05, f'T_sat: {da._water_out_state.T:.1f} °F',        fs=size_of_font, color=JC)
+    lbl(cx, Y_MID - 0.40, f'Steam h_fg: {da._steam_state.h_fg:.1f} BTU/lb', fs=size_of_font, color=SC)
+    lbl(cx, Y_MID - 0.80, f'Vent: {da.vent_pct:.1f} %',                    fs=size_of_font, color=BC)
 
     # Steam In (enters left side, mid-height)
     arr(x_lft, Y_MID, cx - BOX_W / 2, Y_MID, color=SC, lw=2.2)
-    lbl(x_lft, Y_MID + 0.68, 'Steam In',                                   ha='left', fs=9,   color=SC, bold=True)
-    lbl(x_lft, Y_MID + 0.28, f'{da.steam_flow_lb_hr:,.0f} lb/hr',          ha='left', fs=8.5, color=SC)
-    lbl(x_lft, Y_MID - 0.10, f'{da.psia:.2f} psia',                        ha='left', fs=7.5, color=SC)
+    lbl(x_lft, Y_MID + 0.68, 'Steam In',                                   ha='left', fs=size_of_font,   color=SC, bold=True)
+    lbl(x_lft, Y_MID + 0.28, f'{da.steam_flow_lb_hr:,.0f} lb/hr',          ha='left', fs=size_of_font, color=SC)
+    lbl(x_lft, Y_MID - 0.15, f'{da.psia:.2f} psia',                        ha='left', fs=size_of_font, color=SC)
 
     # Vent exits top, routes right (dashed — to atmosphere)
     bx = cx - BOX_W * 0.10
     seg(bx, Y_TOP, bx, Y_ROUTE, color=BC, lw=1.8)
     arr(bx, Y_ROUTE, x_rgt, Y_ROUTE, color=BC, lw=1.8, ls='dashed')
-    lbl(x_rgt, Y_ROUTE + 0.52, 'Vent to Atmosphere',                       ha='right', fs=9,   color=BC, bold=True)
-    lbl(x_rgt, Y_ROUTE + 0.14, f'{da.vent_flow_lb_hr:,.0f} lb/hr',         ha='right', fs=8.5, color=BC)
-    lbl(x_rgt, Y_ROUTE - 0.22, '14.7 psia',                                ha='right', fs=7.5, color=BC)
+    lbl(x_rgt, Y_ROUTE + 0.52, 'Vent to Atmosphere',                       ha='right', fs=size_of_font,   color=BC, bold=True)
+    lbl(x_rgt, Y_ROUTE + 0.14, f'{da.vent_flow_lb_hr:,.0f} lb/hr',         ha='right', fs=size_of_font, color=BC)
+    lbl(x_rgt, Y_ROUTE - 0.22, '14.7 psia',                                ha='right', fs=size_of_font, color=BC)
 
     # Feedwater In (top left)
     arr(x_lft, Y_TOP, cx - BOX_W / 2, Y_TOP, color=JC, lw=2.2)
-    lbl(x_lft, Y_TOP + 0.62, 'Feedwater In',                               ha='left', fs=9,   color=JC, bold=True)
-    lbl(x_lft, Y_TOP + 0.22, f'{da.water_in_lb_hr:,.0f} lb/hr',            ha='left', fs=8.5, color=JC)
-    lbl(x_lft, Y_TOP - 0.17, f'{da.water_in_deg_F:.1f} °F',                ha='left', fs=7.5, color=JC)
+    lbl(x_lft, Y_TOP + 0.62, 'Feedwater In',                               ha='left', fs=size_of_font,   color=JC, bold=True)
+    lbl(x_lft, Y_TOP + 0.22, f'{da.water_in_lb_hr:,.0f} lb/hr',            ha='left', fs=size_of_font, color=JC)
+    lbl(x_lft, Y_TOP - 0.17, f'{da.water_in_deg_F:.1f} °F',                ha='left', fs=size_of_font, color=JC)
 
     # Deaerated Water Out (bottom right)
     arr(cx + BOX_W / 2, Y_BOT, x_rgt, Y_BOT, color=JC, lw=2.2)
-    lbl(x_rgt, Y_BOT + 0.62, 'Water Out',                                  ha='right', fs=9,   color=JC, bold=True)
-    lbl(x_rgt, Y_BOT + 0.22, f'{da.water_out_flow_lb_hr:,.0f} lb/hr',      ha='right', fs=8.5, color=JC)
-    lbl(x_rgt, Y_BOT - 0.17, f'{da._water_out_state.T:.1f} °F',            ha='right', fs=7.5, color=JC)
+    lbl(x_rgt, Y_BOT + 0.62, 'Water Out',                                  ha='right', fs=size_of_font,   color=JC, bold=True)
+    lbl(x_rgt, Y_BOT + 0.22, f'{da.water_out_flow_lb_hr:,.0f} lb/hr',      ha='right', fs=size_of_font, color=JC)
+    lbl(x_rgt, Y_BOT - 0.17, f'{da._water_out_state.T:.1f} °F',            ha='right', fs=size_of_font, color=JC)
 
     # Footer
     lbl(DW / 2, Y_FOOT,
