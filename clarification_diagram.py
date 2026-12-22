@@ -1,8 +1,7 @@
 # Process flow diagram for Clarification objects.
 #
-# Same conventions as the pan-floor diagrams: the drawing carries NO data —
-# every stream gets a numbered tag, and a table below lists each stream's
-# flow, GPM, brix, pol, purity, % on cane, and temperature.
+# Streams show flow, relevant Brix/purity, and limed juice temperatures. Tags
+# link these labels to the optional detailed stream table below.
 #
 # Topology (matches Clarification.__init__ and the streams dict):
 #   Mixed Juice + Milk of Lime + Polymer Solution + Filtrate -> Liming Tank
@@ -41,9 +40,14 @@ def _collect_streams(cl):
 
 def plot_clarification(cl, show: bool = True, save_path: str = None,
                        include_table: bool = True) -> plt.Figure:
-    """Draw the clarification PFD, with a stream table below unless
-    include_table=False (diagram only, e.g. for embedding in Excel)."""
-    DW, DH = 24.0, 15.0
+    """Draw stream flows, juice Brix/purity, and hot/cold limed juice temperatures.
+
+    Include a detailed stream table below unless include_table=False
+    (diagram with stream values only, e.g. for embedding in Excel).
+    Raster files save at 300 DPI; use a .pdf or .svg save_path for vector output.
+    """
+    DW, DH = 24.0, 16.0
+    rows = _collect_streams(cl)
 
     JC   = '#1e8449'   # juice (mixed / limed / clarified)
     LIMC = '#7f8c8d'   # lime
@@ -56,13 +60,13 @@ def plot_clarification(cl, show: bool = True, save_path: str = None,
     GRAY = '#5d6d7e'
 
     if include_table:
-        fig = plt.figure(figsize=(15.0, 15.6))
-        gs  = fig.add_gridspec(2, 1, height_ratios=[9.3, 6.0], hspace=0.03)
+        fig = plt.figure(figsize=(18.0, 18.6), dpi=300)
+        gs  = fig.add_gridspec(2, 1, height_ratios=[12.0, 6.0], hspace=0.03)
         ax  = fig.add_subplot(gs[0])
         axt = fig.add_subplot(gs[1])
         axt.axis('off')
     else:
-        fig, ax = plt.subplots(figsize=(15.0, 9.5))
+        fig, ax = plt.subplots(figsize=(18.0, 12.0), dpi=300)
         axt = None
     fig.patch.set_facecolor('#f8f9fa')
 
@@ -89,7 +93,7 @@ def plot_clarification(cl, show: bool = True, save_path: str = None,
     def tag(x, y, num, color):
         ax.add_patch(mpatches.Circle((x, y), 0.30, facecolor='white',
                                      edgecolor=color, lw=1.6, zorder=6))
-        ax.text(x, y, str(num), ha='center', va='center', fontsize=7.5,
+        ax.text(x, y, str(num), ha='center', va='center', fontsize=8.5,
                 fontweight='bold', color=color, zorder=7)
 
     def lbl(x, y, text, fs=9, color='#1c2833', bold=False, ha='center', va='center'):
@@ -133,23 +137,18 @@ def plot_clarification(cl, show: bool = True, save_path: str = None,
     # ══ Streams ═══════════════════════════════════════════════════════════
     # 1 mixed juice in
     arr(0.5, 8.4, 3.0, 8.4, JC, lw=2.2)
-    lbl(0.5, 8.85, 'Mixed Juice', fs=9.5, bold=True, color=JC, ha='left')
     tag(1.7, 8.4, 1, JC)
 
     # 2/3 lime + water into MOL tank
     arr(0.4, 12.55, 1.5, 12.55, LIMC)
-    lbl(0.4, 12.95, 'Lime', fs=8, bold=True, color=LIMC, ha='left')
     tag(0.95, 12.55, 2, LIMC)
     arr(0.4, 11.95, 1.5, 11.95, WATC)
-    lbl(0.4, 11.55, 'Water', fs=8, bold=True, color=WATC, ha='left')
     tag(0.95, 11.95, 3, WATC)
 
     # 4/5 polymer + water into the polymer tank from the right
     arr(16.4, 12.55, 15.3, 12.55, POLC)
-    lbl(16.5, 12.95, 'Polymer', fs=8, bold=True, color=POLC, ha='left')
     tag(15.95, 12.55, 4, POLC)
     arr(16.4, 11.95, 15.3, 11.95, WATC)
-    lbl(16.5, 11.55, 'Water', fs=8, bold=True, color=WATC, ha='left')
     tag(15.95, 11.95, 5, WATC)
 
     # 10 milk of lime down into the liming tank
@@ -170,7 +169,6 @@ def plot_clarification(cl, show: bool = True, save_path: str = None,
 
     # 7 flash vapors up and out
     arr(12.3, 9.9, 12.3, 11.4, VAPC, lw=2.0)
-    lbl(12.3, 11.75, 'Flash Vapors', fs=9.5, bold=True, color=VAPC)
     tag(12.3, 10.65, 7, VAPC)
 
     # 14 flashed juice -> clarifier
@@ -179,7 +177,6 @@ def plot_clarification(cl, show: bool = True, save_path: str = None,
 
     # 8 clarified juice out
     arr(19.3, 8.9, 22.7, 8.9, JC, lw=2.2)
-    lbl(22.7, 9.35, 'Clarified Juice', fs=9.5, bold=True, color=JC, ha='right')
     tag(21.0, 8.9, 8, JC)
 
     # 15 clarifier underflow -> rotary filter
@@ -189,13 +186,11 @@ def plot_clarification(cl, show: bool = True, save_path: str = None,
 
     # 6 filter wash water down into the drum
     arr(13.5, 6.3, 13.5, 4.75, WATC)
-    lbl(13.5, 6.65, 'Wash Water', fs=8, bold=True, color=WATC)
     tag(13.5, 5.55, 6, WATC)
 
     # 9 filter cake out
     seg([(13.5, 2.5), (13.5, 1.6)], MUDC)
     arr(13.5, 1.6, 16.2, 1.6, MUDC, lw=2.0)
-    lbl(16.4, 1.6, 'Filter Cake', fs=9.5, bold=True, color=MUDC, ha='left')
     tag(15.0, 1.6, 9, MUDC)
 
     # 16 filtrate recycled to the liming tank
@@ -203,17 +198,55 @@ def plot_clarification(cl, show: bool = True, save_path: str = None,
     arr(3.4, 7.6, 3.4, 7.9, FILC)
     tag(7.5, 3.6, 16, FILC)
 
+    # Place plain stream data beside each tag, clear of equipment and arrows.
+    stream_labels = {
+        1: (1.5, 7.55, JC, 'center'),
+        2: (0.95, 13.65, LIMC, 'center'),
+        3: (0.7, 11.15, WATC, 'center'),
+        4: (16.5, 12.9, POLC, 'left'),
+        5: (16.5, 11.85, WATC, 'left'),
+        6: (12.9, 5.55, WATC, 'right'),
+        7: (11.8, 11.85, VAPC, 'center'),
+        8: (21.0, 9.75, JC, 'center'),
+        9: (15.0, 0.8, MUDC, 'center'),
+        10: (2.65, 10.95, LIMC, 'left'),
+        11: (15.1, 10.4, POLC, 'left'),
+        12: (6.6, 9.65, JC, 'center'),
+        13: (10.0, 7.4, JC, 'center'),
+        14: (14.4, 7.35, JC, 'center'),
+        15: (15.8, 4.8, MUDC, 'center'),
+        16: (7.5, 2.8, FILC, 'center'),
+    }
+    flow_only_streams = {
+        'Lime', 'Water for Lime', 'Polymer Water', 'Filter Wash Water',
+        'Milk of Lime', 'Flash Vapors', 'Polymer', 'Polymer Solution',
+    }
+    temperature_streams = {'Limed Juice Cold', 'Limed Juice Hot'}
+    for row in rows:
+        number, name = row[:2]
+        x, y, color, align = stream_labels[number]
+        lines = [f'{name} [{number}]', f'Flow: {row[3]:,.0f} lb/hr']
+        if name not in flow_only_streams:
+            purity = f'{row[9]:.1f}%' if row[9] is not None else 'N/A'
+            lines.append(f'Brix: {row[7]:.2f}% | Purity: {purity}')
+        if name in temperature_streams:
+            temperature = f'{row[11]:.1f}\u00b0F' if row[11] is not None else 'N/A'
+            lines.append(f'Temp: {temperature}')
+        text = '\n'.join(lines)
+        text_color = {LIMC: '#526166', FILC: '#806600'}.get(color, color)
+        ax.text(x, y, text, ha=align, va='center', fontsize=8.5,
+                color=text_color, zorder=8, clip_on=False)
+
     lbl(DW / 2, DH - 0.15, f'{cl.name} — PFD', fs=15, bold=True)
 
     # ══ Stream table ══════════════════════════════════════════════════════
     if not include_table:
         if save_path:
-            fig.savefig(save_path, dpi=170, bbox_inches='tight')
+            fig.savefig(save_path, dpi=300, bbox_inches='tight')
         if show:
             plt.show()
         return fig
 
-    rows = _collect_streams(cl)
     col_labels = ['#', 'Stream', 'Dir', 'lb/hr', 'GPM', 'Brix lb/hr',
                   'Pol lb/hr', 'Brix %', 'Pol %', 'Purity %', '% Cane', '°F']
 
@@ -256,7 +289,7 @@ def plot_clarification(cl, show: bool = True, save_path: str = None,
              transform=axt.transAxes, fontsize=9, color='#566573', style='italic')
 
     if save_path:
-        fig.savefig(save_path, dpi=170, bbox_inches='tight')
+        fig.savefig(save_path, dpi=300, bbox_inches='tight')
     if show:
         plt.show()
     return fig
