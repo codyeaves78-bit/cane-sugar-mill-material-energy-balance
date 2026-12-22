@@ -81,7 +81,7 @@ def plot_set_diagram(
     BOX_FC = '#d6eaf8'
 
     fig_w_in = max(10.0, DW * 0.72)
-    fig, ax  = plt.subplots(figsize=(fig_w_in, 9.5))
+    fig, ax  = plt.subplots(figsize=(fig_w_in, 9.5), dpi=600)
     ax.set_xlim(0, DW)
     ax.set_ylim(-0.5, DH)
     ax.axis('off')
@@ -336,7 +336,7 @@ def plot_set_diagram(
 
     fig.tight_layout(pad=0.4)
     if save_path:
-        fig.savefig(save_path, dpi=150, bbox_inches='tight')
+        fig.savefig(save_path, dpi=600, bbox_inches='tight')
     if show:
         plt.show()
     return fig
@@ -376,7 +376,7 @@ def plot_pre_diagram(
     x_lft = 1.0
     x_rgt = DW - 1.0
 
-    fig, ax = plt.subplots(figsize=(10.0, 9.5))
+    fig, ax = plt.subplots(figsize=(10.0, 9.5), dpi=600)
     ax.set_xlim(0, DW)
     ax.set_ylim(0.2, DH)
     ax.axis('off')
@@ -466,7 +466,7 @@ def plot_pre_diagram(
 
     fig.tight_layout(pad=0.4)
     if save_path:
-        fig.savefig(save_path, dpi=150, bbox_inches='tight')
+        fig.savefig(save_path, dpi=600, bbox_inches='tight')
     if show:
         plt.show()
     return fig
