@@ -116,7 +116,7 @@ def plot_clarification(cl, show: bool = True, save_path: str = None,
     open_tank(14.6, 12.3, 1.4, 1.0)            # polymer tank
     lbl(14.6, 13.15, 'Polymer Tank', fs=7.5, color=GRAY)
     open_tank(4.1, 8.6, 2.2, 1.4)               # liming tank
-    lbl(4.1, 7.5, 'Liming Tank', fs=7.5, color=GRAY)
+    lbl(4.1, 8.95, 'Liming Tank', fs=10, bold=True, color='#1a3a5c')
 
     box(8.0, 8.0, 9.6, 9.2)                    # juice heaters
     lbl(8.8, 8.6, 'Juice\nHeaters', fs=7.5, color='#1a3a5c')
