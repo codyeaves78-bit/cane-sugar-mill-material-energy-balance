@@ -14,7 +14,7 @@ from evaporator_functions import convert_inHg_vacuum_to_psia
 # tweaking of the pressure profile is required to get equal effect areas for non bled bodies
 
 juice = SugarStream(brix=13, purity=85, flow_lb_per_hr=1_000_000, temp_deg_F=205, pressure_psia=40, level_ft=2)
-steam = EvaporatorSteam(P_psia=30)
+steam = EvaporatorSteam(P_psia=35)
 
 evaporator_set = EvaporatorSetSciPy(
     juice_in=juice,
@@ -27,7 +27,7 @@ evaporator_set = EvaporatorSetSciPy(
 )
 
 for i in range(3):
-    evaporator_set.manually_set_pressures([22, 16, 10.2]) # your desired pressure profile
+    evaporator_set.manually_set_pressures([25, 16, 10.2]) # your desired pressure profile
     ratio_list = [evap.U_ratio for evap in evaporator_set.evaporator_list]
     new_hs_list = [a*b for a,b in zip(ratio_list,evaporator_set.effect_areas_ft2)]
     evaporator_set = EvaporatorSetSciPy(
