@@ -150,7 +150,7 @@ class JuiceHeaterShellTube:
         return JuiceHeatingStation(cold_stream=self.cold_stream, heaters=[self],
                                    mode='series', name=self.name)
 
-    def generate_pfd(self, show=True, save_path=None, include_table=True):
+    def generate_pfd(self, show=True, save_path=None, include_table=False):
         """Generate a single-heater PFD. Returns the matplotlib Figure."""
         return self._as_station().generate_pfd(show=show, save_path=save_path,
                                                include_table=include_table)

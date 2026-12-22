@@ -224,7 +224,7 @@ class JuiceHeatingStation:
         print(f"  Total condensate                         : {self.clean_condensate + self.dirty_condensate:>12,.0f} lb/hr")
         print(HEAVY)
 
-    def generate_pfd(self, show=True, save_path=None, include_table=True):
+    def generate_pfd(self, show=True, save_path=None, include_table=False):
         """Generate the station PFD (series or parallel layout). Returns the Figure."""
         from juice_heater_diagram import plot_juice_heating_station
         return plot_juice_heating_station(self, show=show, save_path=save_path,
