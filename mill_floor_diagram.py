@@ -51,7 +51,7 @@ def plot_mill_floor(mill, show: bool = True, save_path: str = None) -> plt.Figur
     ROLL_EC = '#196f3d'       # roller edge
     BASEC   = '#5d6d7e'       # mill base
 
-    fig, ax = plt.subplots(figsize=(max(10.0, DW * 0.62), DH * 0.62))
+    fig, ax = plt.subplots(figsize=(max(10.0, DW * 0.62), DH * 0.62), dpi=300)
     ax.set_xlim(0, DW)
     ax.set_ylim(0, DH)
     ax.set_aspect('equal')    # keeps the rollers circular
@@ -70,7 +70,7 @@ def plot_mill_floor(mill, show: bool = True, save_path: str = None) -> plt.Figur
     def seg(x1, y1, x2, y2, color, lw=1.8):
         ax.plot([x1, x2], [y1, y2], color=color, lw=lw, zorder=4, clip_on=False)
 
-    def lbl(x, y, text, ha='center', va='center', fs=8.5, color='black', bold=False):
+    def lbl(x, y, text, ha='center', va='center', fs=10.5, color='black', bold=False):
         ax.text(x, y, text, ha=ha, va=va, fontsize=fs, color=color,
                 fontweight='bold' if bold else 'normal', clip_on=False, zorder=7)
 
@@ -93,7 +93,7 @@ def plot_mill_floor(mill, show: bool = True, save_path: str = None) -> plt.Figur
         f'{mill.cane_tpd:,.0f} TPD cane  |  {n} mills  |  '
         f'imbibition {mill.imbibition_pct_on_cane:.0f}% on cane  |  '
         f'extraction {mill.mill_extraction_pct:.2f}%',
-        fs=9.5, color='#566573')
+        fs=13.5, color='#566573')
 
     # ── Mills ─────────────────────────────────────────────────────────────
     for i, cx in enumerate(centers):
@@ -102,10 +102,12 @@ def plot_mill_floor(mill, show: bool = True, save_path: str = None) -> plt.Figur
     # ── Cane feed ─────────────────────────────────────────────────────────
     x0 = centers[0] - GW
     arr(x_lft, Y_BAG, x0, Y_BAG, BAGC, lw=2.4)
-    lbl((x_lft + x0) / 2, Y_BAG + 0.35, 'Prepared Cane', fs=9.5, bold=True, color=BAGC)
-    lbl((x_lft + x0) / 2, Y_BAG - 0.42,
-        f'{mill.cane_tpd:,.0f} TPD\n{mill.cane_lb_hr:,.0f} lb/hr',
-        fs=8, color=BAGC)
+    lbl((x_lft + x0) / 2, Y_BAG + 0.35, 'Prepared Cane', fs=11.5, bold=True, color=BAGC)
+    lbl((x_lft + x0) / 2, Y_BAG - 0.35,
+        f'{mill.cane_tpd:,.0f} TPD\n{mill.cane_lb_hr:,.0f} lb/hr\n'
+        f'Pol % cane: {mill.cane_pol_pct:.2f}%\n'
+        f'Fiber % cane: {mill.cane_fiber_pct:.2f}%',
+        fs=12, color=BAGC, va='top')
 
     # ── Bagasse mill-to-mill and out to boilers ───────────────────────────
     for i in range(n - 1):
@@ -113,24 +115,25 @@ def plot_mill_floor(mill, show: bool = True, save_path: str = None) -> plt.Figur
         xb = centers[i + 1] - GW
         arr(xa, Y_BAG, xb, Y_BAG, BAGC, lw=2.0)
         lbl(xa + (xb - xa) * 0.30, Y_BAG + 0.32,
-            f'{mb[i]["bagasse_out_tpd"]:,.0f} TPD', fs=8, color=BAGC)
+            f'{mb[i]["bagasse_out_tpd"]:,.0f} TPD', fs=12, color=BAGC)
 
     xe = centers[-1] + GW
     arr(xe, Y_BAG, x_rgt, Y_BAG, BAGC, lw=2.4)
-    lbl((xe + x_rgt) / 2, Y_BAG + 0.35, 'Bagasse to Boilers', fs=9.5, bold=True, color=BAGC)
-    lbl((xe + x_rgt) / 2, Y_BAG - 0.72,
+    lbl((xe + x_rgt) / 2, Y_BAG + 0.35, 'Bagasse to Boilers', fs=11.5, bold=True, color=BAGC)
+    lbl((xe + x_rgt) / 2, Y_BAG - 0.35,
         f'{bag.flowrate_lb_hr / 2000 * 24:,.0f} TPD\n'
         f'{bag.flowrate_lb_hr:,.0f} lb/hr\n'
-        f'{bag.moisture_pct:.1f}% moist | {bag.fiber_pct:.1f}% fiber',
-        fs=8, color=BAGC)
+        f'{bag.moisture_pct:.1f}% moist | {bag.fiber_pct:.1f}% fiber\n'
+        f'Pol % bagasse: {bag.pol_pct:.2f}%',
+        fs=12, color=BAGC, va='top')
 
     # ── Imbibition water onto bagasse entering the last mill ─────────────
-    x_imb = centers[n - 2] + GW + (PITCH - 2 * GW) * 0.62 if n >= 2 else centers[0]
+    x_imb = centers[n - 2] + GW + (PITCH - 2 * GW) * 0.72 if n >= 2 else centers[0]
     arr(x_imb, Y_IMB, x_imb, Y_BAG + 0.10, WATC, lw=2.0)
-    lbl(x_imb, Y_IMB + 0.30, 'Imbibition Water', fs=9.5, bold=True, color=WATC)
+    lbl(x_imb, Y_IMB + 0.30, 'Imbibition Water', fs=11.5, bold=True, color=WATC)
     lbl(x_imb - 0.25, Y_IMB - 0.55,
         f'{mill.imbibition_tph * 24:,.0f} TPD\n{mill.imbibition_gpm:,.0f} GPM',
-        fs=8, color=WATC, ha='right')
+        fs=12, color=WATC, ha='right')
 
     # ── Counter-current maceration:  mill k juice -> bagasse into mill k-1 ─
     # (0-indexed: juice from mill i, i >= 2, lands on the bagasse line in the
@@ -145,24 +148,25 @@ def plot_mill_floor(mill, show: bool = True, save_path: str = None) -> plt.Figur
         seg(src, y_arc, x_t, y_arc, MACC)
         arr(x_t, y_arc, x_t, Y_BAG - 0.10, MACC)
         lbl((src + x_t) / 2, y_arc - 0.28,
-            f'{mb[i]["juice_out_tpd"]:,.0f} TPD', fs=8, color=MACC)
+            f'{mb[i]["juice_out_tpd"]:,.0f} TPD', fs=12, color=MACC)
 
     # ── Mixed juice from mills 1 and 2 ────────────────────────────────────
     x_hdr = x_lft + 0.9
     for i in range(min(2, n)):
         seg(centers[i], Y_JEX, centers[i], Y_MJ, MJC)
         lbl(centers[i] + 0.15, Y_MJ + 0.55,
-            f'{mb[i]["juice_out_tpd"]:,.0f} TPD', fs=8, color=MJC, ha='left')
+            f'{mb[i]["juice_out_tpd"]:,.0f} TPD', fs=12, color=MJC, ha='left')
     arr(centers[min(1, n - 1)], Y_MJ, x_hdr, Y_MJ, MJC, lw=2.4)
     lbl(x_hdr - 0.25, Y_MJ - 0.35,
-        f'Mixed Juice\n{mj.flow_lb_per_hr:,.0f} lb/hr\n'
+        f'Mixed Juice\n{mj.flow_lb_per_hr / 2000 * 24:,.0f} TPD\n'
+        f'{mj.flow_lb_per_hr:,.0f} lb/hr\n'
         f'{mj.cu_ft_hr * 7.4805 / 60:,.0f} GPM\n'
         f'{mj.brix:.2f} brix | {mj.purity:.1f} purity',
-        fs=8.5, bold=True, color=MJC, ha='left', va='top')
+        fs=12, color=MJC, ha='left', va='top')
 
     fig.tight_layout()
     if save_path:
-        fig.savefig(save_path, dpi=200, bbox_inches='tight')
+        fig.savefig(save_path, dpi=300, bbox_inches='tight')
     if show:
         plt.show()
     return fig
