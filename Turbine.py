@@ -58,10 +58,13 @@ class Turbine:
     @property
     def h_out_isentropic(self):
         """Enthalpy after ideal isentropic expansion to outlet pressure (BTU/lb)."""
-        s_si  = self.s_in * _BTU_LB_R_TO_KJ_KG_K
-        P_si  = self.outlet_pressure_psia * _PSIA_TO_MPA
-        state = IAPWS97(P=P_si, s=s_si)
-        return state.h * _KJ_KG_TO_BTU_LB
+        key = (self.inlet_steam, self.s_in, self.outlet_pressure_psia)
+        if getattr(self, "_ideal_key", None) != key:
+            s_si = key[1] * _BTU_LB_R_TO_KJ_KG_K
+            P_si = key[2] * _PSIA_TO_MPA
+            self._ideal_h = IAPWS97(P=P_si, s=s_si).h * _KJ_KG_TO_BTU_LB
+            self._ideal_key = key
+        return self._ideal_h
 
     @property
     def h_out_actual(self):
@@ -98,28 +101,35 @@ class Turbine:
         Defined by outlet pressure and actual outlet enthalpy.
         Quality < 1 indicates wet steam — check exhaust.x before assuming superheated.
         """
-        return SteamStream(
-            P=self.outlet_pressure_psia,
-            h=self.h_out_actual,
-            flow_lb_per_hr=self.steam_flow_lb_hr,
-        )
+        key = (self.outlet_pressure_psia, self.h_out_actual, self.steam_flow_lb_hr)
+        if getattr(self, "_exhaust_key", None) != key:
+            self._exhaust = SteamStream(P=key[0], h=key[1], flow_lb_per_hr=key[2])
+            self._exhaust_key = key
+        return self._exhaust
     
     @property
     def exhaust_available(self):
         """Steam stream to represent exhaust available after water separation if x < 1, or after desuperheating if superheated"""
-        # create sat steam stream x = 1
-        sat_exhaust_h = SteamStream(P=self.outlet_pressure_psia, x=1).h
-        if self.exhaust_steam.h == sat_exhaust_h:
-            return self.exhaust_steam.flow_lb_per_hr
-        elif self.exhaust_steam.h > sat_exhaust_h:
-            h_to_sat = self.exhaust_steam.h - sat_exhaust_h
-            water_h = SteamStream(P=self.outlet_pressure_psia, T=self.desuperheating_water_temp).h
+        exhaust = self.exhaust_steam
+        if getattr(self, "_sat_pressure", None) != self.outlet_pressure_psia:
+            self._sat_exhaust_h = SteamStream(P=self.outlet_pressure_psia, x=1).h
+            self._sat_pressure = self.outlet_pressure_psia
+        sat_exhaust_h = self._sat_exhaust_h
+        if exhaust.h == sat_exhaust_h:
+            return exhaust.flow_lb_per_hr
+        elif exhaust.h > sat_exhaust_h:
+            h_to_sat = exhaust.h - sat_exhaust_h
+            water_key = (self.outlet_pressure_psia, self.desuperheating_water_temp)
+            if getattr(self, "_water_key", None) != water_key:
+                self._water_h = SteamStream(P=water_key[0], T=water_key[1]).h
+                self._water_key = water_key
+            water_h = self._water_h
             btu_1_lb_water = sat_exhaust_h - water_h
-            water_lb_hr = h_to_sat * self.exhaust_steam.flow_lb_per_hr / btu_1_lb_water
-            return self.exhaust_steam.flow_lb_per_hr + water_lb_hr
+            water_lb_hr = h_to_sat * exhaust.flow_lb_per_hr / btu_1_lb_water
+            return exhaust.flow_lb_per_hr + water_lb_hr
         else:
             # so if its a saturated mix... simply do this
-            return self.exhaust_steam.flow_lb_per_hr * self.exhaust_steam.x
+            return exhaust.flow_lb_per_hr * exhaust.x
 
     # ------------------------------------------------------------------
     # Dunder / display

@@ -33,7 +33,8 @@ from FourBoilingDoubleMagma import FourBoilingDoubleMagma
 from TwoBoiling import TwoBoiling
 from ThreeBoiling import ThreeBoiling
 from pan_floor_streamlit_table import (
-    COLUMNS as PAN_FLOOR_TABLE_COLUMNS,
+    DISPLAY_COLUMNS as PAN_FLOOR_DISPLAY_COLUMNS,
+    simplify_output_rows,
     three_boiling_rows, four_boiling_rows, two_boiling_rows,
     three_boiling_single_magma_rows, steam_consumption_table,
     massecuite_summary_table,
@@ -97,14 +98,36 @@ SOLVED = st.session_state.solved
 if "solve_gen" not in st.session_state:
     st.session_state.solve_gen = 0
 
-# PFD figures are kept out of SOLVED on purpose: SOLVED entries are wiped/rebuilt
-# every time their pipeline stage re-solves, but generating a PFD is the slow part
-# (that's why it got pulled out of the solve path in the first place — see the
-# "Check Process Flow Diagrams" tab), so a diagram should only regenerate when its
-# own button is clicked, not on every re-solve of its station.
+# PFD display images stay separate from solved results. Each diagram is generated
+# only when its station's button is clicked, then reused on later reruns.
 if "pfd_cache" not in st.session_state:
     st.session_state.pfd_cache = {}
 PFD_CACHE = st.session_state.pfd_cache
+
+
+def _pfd_button(label, state_key, fig_fn, available, unavailable_msg):
+    st.markdown(f"**{label}**")
+    if not available:
+        st.caption(unavailable_msg)
+        st.divider()
+        return
+    if st.button(f"Generate {label} PFD", key=f"pfd_btn_{state_key}"):
+        try:
+            fig = fig_fn()
+            try:
+                buf = io.BytesIO()
+                fig.savefig(buf, format="png", dpi=100, bbox_inches="tight")
+                PFD_CACHE[f"{state_key}_png"] = buf.getvalue()
+                PFD_CACHE[f"{state_key}_error"] = None
+            finally:
+                plt.close(fig)
+        except Exception as exc:
+            PFD_CACHE[f"{state_key}_error"] = str(exc)
+    if PFD_CACHE.get(f"{state_key}_error"):
+        st.error(f"Failed to generate PFD: {PFD_CACHE[f'{state_key}_error']}")
+    elif PFD_CACHE.get(f"{state_key}_png") is not None:
+        st.image(PFD_CACHE[f"{state_key}_png"], width="stretch")
+    st.divider()
 
 
 def should_resolve(stage_key):
@@ -410,10 +433,10 @@ cj = clar.clarified_juice_stream
 
 
 (tab_mill, tab_clar, tab_heat, tab_pan, tab_evap, tab_steam, tab_turb, tab_bagasse,
- tab_cool, tab_cond, tab_dl, tab_pfd, tab_true_purity) = st.tabs([
+ tab_cool, tab_cond, tab_dl, tab_true_purity) = st.tabs([
     "Mill Floor", "Clarification", "Juice Heating", "Pan Floor",
     "Evaporation", "Exhaust Summary", "Turbines & Boiler", "Excess Bagasse",
-    "Cooling Tower", "Condensate Balance", "Download", "Check Process Flow Diagrams",
+    "Cooling Tower", "Condensate Balance", "Download",
     "True Purity Estimation"
 ])
 
@@ -449,8 +472,16 @@ def render_tab_mill():
     st.dataframe(bal_df, use_container_width=True, hide_index=True)
 
 
+@st.fragment
+def render_mill_pfd():
+    mills = SOLVED.get("mills")
+    _pfd_button("Mill Floor", "mills", lambda: mills.generate_pfd(show=False),
+                mills is not None, "Click Solve Entire Plant above first.")
+
+
 with tab_mill:
     render_tab_mill()
+    render_mill_pfd()
 # ============================================================================
 # CLARIFICATION TAB
 # ============================================================================
@@ -474,8 +505,17 @@ def render_tab_clar():
     st.dataframe(bal_df, use_container_width=True, hide_index=True)
 
 
+@st.fragment
+def render_clar_pfd():
+    clar = SOLVED.get("clar")
+    _pfd_button("Clarification", "clar",
+                lambda: clar.generate_pfd(show=False, include_table=False),
+                clar is not None, "Click Solve Entire Plant above first.")
+
+
 with tab_clar:
     render_tab_clar()
+    render_clar_pfd()
 # ============================================================================
 # JUICE HEATING TAB
 # ============================================================================
@@ -668,8 +708,21 @@ def render_tab_heat():
         st.info("Click **Solve Entire Plant** above to compute the juice heating station.")
 
 
+@st.fragment
+def render_heat_pfds():
+    juice_heaters = SOLVED.get("juice_heaters")
+    clar_juice_heater = SOLVED.get("clar_juice_heater")
+    _pfd_button("Juice Heating Station", "juice_heaters",
+                lambda: juice_heaters.generate_pfd(show=False),
+                juice_heaters is not None, "Solve Juice Heating first.")
+    _pfd_button("Clarified Juice Heater", "clar_juice_heater",
+                lambda: clar_juice_heater.generate_pfd(show=False),
+                clar_juice_heater is not None, "Solve Juice Heating first.")
+
+
 with tab_heat:
     render_tab_heat()
+    render_heat_pfds()
 # ============================================================================
 # PAN FLOOR TAB
 # ============================================================================
@@ -1011,28 +1064,16 @@ def render_tab_pan():
             pan_floor_rows = three_boiling_single_magma_rows(pan_floor)
         else:
             pan_floor_rows = two_boiling_rows(pan_floor)
-        pan_floor_df = pd.DataFrame(pan_floor_rows, columns=PAN_FLOOR_TABLE_COLUMNS)
-
-        SECTION_PALETTE = [
-            "#e3f2fd", "#e8f5e9", "#fff8e1", "#f3e5f5", "#fbe9e7",
-            "#e0f2f1", "#fce4ec", "#ede7f6", "#f1f8e9", "#e0f7fa",
-            "#fff3e0", "#f9fbe7", "#efebe9", "#eceff1",
-        ]
-        section_order = list(dict.fromkeys(pan_floor_df["Section"]))
-        section_colors = {s: SECTION_PALETTE[i % len(SECTION_PALETTE)] for i, s in enumerate(section_order)}
-
-        def _section_row_style(row):
-            color = section_colors.get(row["Section"])
-            style = f"background-color: {color}; color: #1b1b1b" if color else ""
-            return [style] * len(row)
+        pan_floor_rows = simplify_output_rows(pan_floor_rows)
+        pan_floor_df = pd.DataFrame(pan_floor_rows, columns=PAN_FLOOR_DISPLAY_COLUMNS)
 
         st.dataframe(
-            pan_floor_df.style.apply(_section_row_style, axis=1),
+            pan_floor_df,
             column_config={
                 col: st.column_config.NumberColumn(format="%,.2f")
                 for col in [
                     "Flow lb/hr", "Pol %", "Brix %", "Purity", "Pol lb/hr", "Brix lb/hr",
-                    "Cu Ft./hr", "Specific Gravity", "Temperature",
+                    "Specific Gravity", "Temperature",
                     "Crystal Content (Massecuite Only)",
                     "Predicted ML Purity (Birkett, Massecuite Only)",
                 ]
@@ -1047,8 +1088,17 @@ def render_tab_pan():
         st.info("Click **Solve Entire Plant** above to compute the pan floor balance.")
 
 
+@st.fragment
+def render_pan_pfd():
+    pan_floor = SOLVED.get("pan_floor")
+    _pfd_button("Pan Floor", "pan_floor",
+                lambda: pan_floor.generate_pfd(show=False, include_table=True),
+                pan_floor is not None, "Click Solve Entire Plant above first.")
+
+
 with tab_pan:
     render_tab_pan()
+    render_pan_pfd()
 # ============================================================================
 # EVAPORATION TAB — Pre + N sets, each independently on/off
 # ============================================================================
@@ -1337,8 +1387,22 @@ def render_tab_evap():
                 )
 
 
+@st.fragment
+def render_evap_pfds():
+    pre_3 = SOLVED.get("pre_3")
+    evap_station = SOLVED.get("evap_station", [])
+    _pfd_button("Pre-Evaporator", "pre_3",
+                lambda: pre_3.generate_pfd(show=False),
+                pre_3 is not None, "Solve Evaporation with the Pre-Evaporator active first.")
+    for evap in evap_station:
+        _pfd_button(evap.name, f"evap_{evap.name}",
+                    lambda evap=evap: evap.generate_pfd(show=False, pre_evap=pre_3),
+                    True, "")
+
+
 with tab_evap:
     render_tab_evap()
+    render_evap_pfds()
 # ============================================================================
 # STEAM & EXHAUST SUMMARY TAB
 # ============================================================================
@@ -1445,8 +1509,16 @@ def render_tab_steam():
             st.info("Click **Solve Entire Plant** above to compute the exhaust steam summary.")
 
 
+@st.fragment
+def render_steam_pfd():
+    da = SOLVED.get("da")
+    _pfd_button("Deaerator", "da", lambda: da.generate_pfd(show=False),
+                da is not None, "Solve the Exhaust Summary first.")
+
+
 with tab_steam:
     render_tab_steam()
+    render_steam_pfd()
 # ============================================================================
 # TURBINES & BOILER TAB
 # ============================================================================
@@ -1677,8 +1749,25 @@ def render_tab_turb():
             st.info("Click **Solve Entire Plant** above to compute turbines and the boiler room.")
 
 
+@st.fragment
+def render_turbine_pfds():
+    knf_trbs = SOLVED.get("knf_trbs")
+    mill_trbs = SOLVED.get("mill_trbs")
+    misc_trbs = SOLVED.get("misc_trbs")
+    _pfd_button("Cane Prep (Knife) Turbines", "knf_trbs",
+                lambda: knf_trbs.generate_pfd(show=False),
+                knf_trbs is not None, "Solve the Turbines & Boiler section first.")
+    _pfd_button("Mill Turbines", "mill_trbs",
+                lambda: mill_trbs.generate_pfd(show=False),
+                mill_trbs is not None, "Solve the Turbines & Boiler section first.")
+    _pfd_button("Auxiliary Turbines", "misc_trbs",
+                lambda: misc_trbs.generate_pfd(show=False),
+                misc_trbs is not None, "Solve the Turbines & Boiler section first.")
+
+
 with tab_turb:
     render_tab_turb()
+    render_turbine_pfds()
 
 # ============================================================================
 # EXCESS BAGASSE TAB
@@ -1823,8 +1912,17 @@ def render_tab_cool():
             st.info("Click **Solve Entire Plant** above to compute the cooling tower system.")
 
 
+@st.fragment
+def render_cool_pfd():
+    ctwrs = SOLVED.get("ctwrs")
+    _pfd_button("Cooling Tower System", "ctwrs",
+                lambda: ctwrs.generate_pfd(show=False),
+                ctwrs is not None, "Solve the Cooling Tower section first.")
+
+
 with tab_cool:
     render_tab_cool()
+    render_cool_pfd()
 # ============================================================================
 # CONDENSATE BALANCE TAB
 # ============================================================================
@@ -2070,93 +2168,6 @@ def render_tab_dl():
 
 with tab_dl:
     render_tab_dl()
-# ============================================================================
-# PROCESS FLOW DIAGRAMS TAB — on-demand PFD generation, one button per station.
-# ============================================================================
-def _pfd_button(label, state_key, fig_fn, available, unavailable_msg):
-    st.markdown(f"**{label}**")
-    if not available:
-        st.caption(unavailable_msg)
-        st.divider()
-        return
-    if st.button(f"Generate {label} PFD", key=f"pfd_btn_{state_key}"):
-        old_fig = PFD_CACHE.get(state_key)
-        if old_fig is not None:
-            plt.close(old_fig)
-        try:
-            PFD_CACHE[state_key] = fig_fn()
-            PFD_CACHE[f"{state_key}_error"] = None
-        except Exception as exc:
-            PFD_CACHE[state_key] = None
-            PFD_CACHE[f"{state_key}_error"] = str(exc)
-    if PFD_CACHE.get(f"{state_key}_error"):
-        st.error(f"Failed to generate PFD: {PFD_CACHE[f'{state_key}_error']}")
-    elif PFD_CACHE.get(state_key) is not None:
-        st.pyplot(PFD_CACHE[state_key], use_container_width=True)
-    st.divider()
-
-
-@st.fragment
-def render_tab_pfd():
-    st.subheader("Process Flow Diagrams")
-    st.caption(
-        "Drawing a PFD is the slow part of solving a station, so it's opt-in here — click a "
-        "button to render that station's diagram from its last successful solve. Diagrams do "
-        "not refresh automatically on re-solve; re-click a button to update its picture."
-    )
-
-    mills = SOLVED.get("mills")
-    clar = SOLVED.get("clar")
-    juice_heaters = SOLVED.get("juice_heaters")
-    clar_juice_heater = SOLVED.get("clar_juice_heater")
-    pan_floor = SOLVED.get("pan_floor")
-    pre_3 = SOLVED.get("pre_3")
-    evap_station = SOLVED.get("evap_station", [])
-    da = SOLVED.get("da")
-    knf_trbs = SOLVED.get("knf_trbs")
-    mill_trbs = SOLVED.get("mill_trbs")
-    misc_trbs = SOLVED.get("misc_trbs")
-    ctwrs = SOLVED.get("ctwrs")
-
-    _pfd_button("Mill Floor", "mills", lambda: mills.generate_pfd(show=False),
-                mills is not None, "Click Solve Entire Plant above first.")
-    _pfd_button("Clarification", "clar", lambda: clar.generate_pfd(show=False, include_table=False),
-                clar is not None, "Click Solve Entire Plant above first.")
-    _pfd_button("Juice Heating Station", "juice_heaters", lambda: juice_heaters.generate_pfd(show=False),
-                juice_heaters is not None, "Solve Juice Heating first (see its tab).")
-    _pfd_button("Clarified Juice Heater", "clar_juice_heater",
-                lambda: clar_juice_heater.generate_pfd(show=False),
-                clar_juice_heater is not None, "Solve Juice Heating first (see its tab).")
-    _pfd_button("Pan Floor", "pan_floor", lambda: pan_floor.generate_pfd(show=False),
-                pan_floor is not None, "Solve the Pan Floor first (see its tab).")
-    _pfd_button("Pre-Evaporator", "pre_3", lambda: pre_3.generate_pfd(show=False),
-                pre_3 is not None, "Solve Evaporation with the Pre-Evaporator active first (see its tab).")
-
-    st.markdown("**Evaporator Sets**")
-    if not evap_station:
-        st.caption("Solve Evaporation first (see its tab).")
-    else:
-        for evap in evap_station:
-            _pfd_button(evap.name, f"evap_{evap.name}",
-                        lambda evap=evap: evap.generate_pfd(show=False, pre_evap=pre_3),
-                        True, "")
-
-    _pfd_button("Deaerator", "da", lambda: da.generate_pfd(show=False),
-                da is not None, "Solve the Exhaust Summary tab first.")
-    _pfd_button("Cane Prep (Knife) Turbines", "knf_trbs", lambda: knf_trbs.generate_pfd(show=False),
-                knf_trbs is not None, "Solve the Turbines & Boiler tab first.")
-    _pfd_button("Mill Turbines", "mill_trbs", lambda: mill_trbs.generate_pfd(show=False),
-                mill_trbs is not None, "Solve the Turbines & Boiler tab first.")
-    _pfd_button("Auxiliary Turbines", "misc_trbs", lambda: misc_trbs.generate_pfd(show=False),
-                misc_trbs is not None, "Solve the Turbines & Boiler tab first.")
-    _pfd_button("Cooling Tower System", "ctwrs", lambda: ctwrs.generate_pfd(show=False),
-                ctwrs is not None, "Solve the Cooling Tower tab first.")
-
-
-with tab_pfd:
-    render_tab_pfd()
-
-
 @st.fragment
 def render_tab_true_purity():
     render_true_purity()

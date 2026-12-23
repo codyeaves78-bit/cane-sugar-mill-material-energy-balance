@@ -10,9 +10,48 @@ from Massecuite import predict_mother_liquor_purity
 
 COLUMNS = [
     "Section", "Stream", "Entering, Leaving, Internal", "Flow lb/hr", "Pol %", "Brix %",
-    "Purity", "Pol lb/hr", "Brix lb/hr", "Cu Ft./hr", "Specific Gravity", "Temperature",
+    "Purity", "Pol lb/hr", "Brix lb/hr", "Specific Gravity", "Temperature",
     "Crystal Content (Massecuite Only)", "Predicted ML Purity (Birkett, Massecuite Only)",
 ]
+
+DISPLAY_COLUMNS = [c for c in COLUMNS if c not in ("Section", "Entering, Leaving, Internal")]
+
+
+def simplify_output_rows(rows):
+    """Keep each physical stream once while retaining distinct split and process streams."""
+    result = []
+    seen = set()
+    for row in rows:
+        section = row["Section"]
+        name = row["Stream"]
+        tag = row["Entering, Leaving, Internal"]
+
+        # These inputs already appear where they are produced or distributed.
+        if ((section.endswith("- Pans") or section == "Grain Pans") and tag == ENTERING
+                or section.endswith("- Centrifugals") and name.endswith("Massecuite")
+                or "Dilution" in section and name.endswith("(undiluted)")
+                or "Mingler" in section and name.endswith(" Sugar")
+                or section == "Syrup Tanks" and tag == ENTERING
+                or section == "Remelt Station" and name.endswith("Magma (to Remelt)")
+                or section.startswith("C Station - ") and name == "Massecuite Entering"):
+            continue
+
+        row = row.copy()
+        if name == "Vapors" and section != "Overall":
+            name = f"{section.removesuffix(' - Pans')} Vapors"
+        elif name in ("Wash Water", "Dilution Water", "Mingler Water", "Remelt Water"):
+            name = f"{section.split(' - ')[0]} {name}"
+        elif name in ("Massecuite Entering", "Massecuite Leaving"):
+            name = f"C Massecuite {section.split(' - ')[-1]} {tag}"
+        elif name.endswith("(diluted)"):
+            name = name.replace(" (diluted)", " diluted")
+        elif name.endswith("to Grain"):
+            name += " Pans"
+        row["Stream"] = name
+        if name not in seen:
+            seen.add(name)
+            result.append(row)
+    return result
 
 STEAM_TYPE_LABELS = {0: "Exhaust", 1: "V1", 2: "V2", 3: "V3", 4: "V4"}
 
@@ -442,23 +481,38 @@ def _scaled(stream, pct):
 
 
 def massecuite_summary_table(pan_floor, cane_tpd) -> pd.DataFrame:
-    """One column per pan's massecuite (by grade), plus a Total column —
-    Cubic Ft / Hr, Cubic Ft / Day, Cubic Ft / Ton Cane. Generic across all three
-    schemes since it just walks pan_floor._pans (A/A1/A2/B/Grain/C, whichever exist)."""
-    def _col(ft3_hr):
+    """Volume and composition for each pan's massecuite and the combined flow."""
+    def _col(ft3_hr, brix, purity, specific_gravity):
         ft3_day = ft3_hr * 24
         ft3_ton_cane = ft3_day / cane_tpd if cane_tpd else 0.0
-        return [f"{ft3_hr:,.2f}", f"{ft3_day:,.2f}", f"{ft3_ton_cane:,.2f}"]
+        return [f"{ft3_day:,.2f}", f"{ft3_ton_cane:,.2f}",
+                f"{brix:,.2f}", f"{purity:,.2f}", f"{specific_gravity:,.3f}"]
 
     data = {}
     total_ft3_hr = 0.0
+    total_flow = 0.0
+    total_solids = 0.0
+    total_pol = 0.0
     for pan in pan_floor._pans:
         grade = _grade(pan.name, "Pans")
-        ft3_hr = pan.massecuite_flow_lb_hr / pan.massecuite.density
+        flow = pan.massecuite_flow_lb_hr
+        masse = pan.massecuite
+        ft3_hr = flow / masse.density
         total_ft3_hr += ft3_hr
-        data[f"{grade} Massecuite"] = _col(ft3_hr)
-    data["Total"] = _col(total_ft3_hr)
-    return pd.DataFrame(data, index=["Cubic Ft / Hr", "Cubic Ft / Day", "Cubic Ft / Ton Cane"])
+        total_flow += flow
+        solids = flow * masse.masse_brix / 100
+        total_solids += solids
+        total_pol += solids * masse.masse_purity / 100
+        data[f"{grade} Massecuite"] = _col(
+            ft3_hr, masse.masse_brix, masse.masse_purity, masse.density / 62.4)
+    data["Total"] = _col(
+        total_ft3_hr,
+        total_solids / total_flow * 100 if total_flow else 0.0,
+        total_pol / total_solids * 100 if total_solids else 0.0,
+        total_flow / total_ft3_hr / 62.4 if total_ft3_hr else 0.0,
+    )
+    return pd.DataFrame(data, index=["Cubic Ft / Day", "Cubic Ft / Ton Cane",
+                                     "Brix %", "Purity %", "Specific Gravity"])
 
 
 def steam_consumption_table(pan_floor) -> pd.DataFrame:

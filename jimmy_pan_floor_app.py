@@ -23,7 +23,8 @@ from ThreeBoilingDoubleMagma import ThreeBoilingDoubleMagma
 from TwoBoiling import TwoBoiling
 from excel_export import new_workbook
 from pan_floor_streamlit_table import (
-    COLUMNS as PAN_FLOOR_TABLE_COLUMNS,
+    DISPLAY_COLUMNS as PAN_FLOOR_DISPLAY_COLUMNS,
+    simplify_output_rows,
     four_boiling_rows,
     massecuite_summary_table,
     steam_consumption_table,
@@ -36,11 +37,6 @@ STEAM_TYPES = ["Exhaust", "V1", "V2", "V3", "V4"]
 WATER_LB_PER_GAL = 8.337
 PAN_SOLVER_ITERATIONS = 20
 
-SECTION_PALETTE = [
-    "#e3f2fd", "#e8f5e9", "#fff8e1", "#f3e5f5", "#fbe9e7",
-    "#e0f2f1", "#fce4ec", "#ede7f6", "#f1f8e9", "#e0f7fa",
-    "#fff3e0", "#f9fbe7", "#efebe9", "#eceff1",
-]
 
 
 def _make_syrup_stream(
@@ -578,22 +574,15 @@ def main() -> None:
         else:
             pan_floor_rows = two_boiling_rows(pan_floor)
 
-        pan_floor_df = pd.DataFrame(pan_floor_rows, columns=PAN_FLOOR_TABLE_COLUMNS)
-        section_order = list(dict.fromkeys(pan_floor_df["Section"]))
-        section_colors = {s: SECTION_PALETTE[i % len(SECTION_PALETTE)] for i, s in enumerate(section_order)}
-
-        def _section_row_style(row):
-            color = section_colors.get(row["Section"])
-            style = f"background-color: {color}; color: #1b1b1b" if color else ""
-            return [style] * len(row)
-
+        pan_floor_rows = simplify_output_rows(pan_floor_rows)
+        pan_floor_df = pd.DataFrame(pan_floor_rows, columns=PAN_FLOOR_DISPLAY_COLUMNS)
         st.dataframe(
-            pan_floor_df.style.apply(_section_row_style, axis=1),
+            pan_floor_df,
             column_config={
                 col: st.column_config.NumberColumn(format="%,.2f")
                 for col in [
                     "Flow lb/hr", "Pol %", "Brix %", "Purity", "Pol lb/hr", "Brix lb/hr",
-                    "Cu Ft./hr", "Specific Gravity", "Temperature",
+                    "Specific Gravity", "Temperature",
                     "Crystal Content (Massecuite Only)",
                     "Predicted ML Purity (Birkett, Massecuite Only)",
                 ]
