@@ -746,10 +746,13 @@ def render_tab_pan():
     scheme_key = "FBDM" if is_fbdm else ("TBDM" if is_tbdm else ("3B" if is_3b else "2B"))
 
     cj = resolve_cj()
-    syrup_brix = st.number_input("Syrup brix", value=65.0, step=0.5, key="syrup_brix")
+    pc1, pc2 = st.columns(2)
+    syrup_brix = pc1.number_input("Syrup brix", value=65.0, step=0.5, key="syrup_brix")
+    syrup_temp = pc2.number_input("Syrup Temp deg F", value=144.0, step=1.0, key="syrup_temp")
     syrup_lb_hr = cj.flow_lb_per_hr * cj.brix / syrup_brix
     syrup = SugarStream.copy(cj)
     syrup.flow_lb_per_hr = syrup_lb_hr
+    syrup.temp_deg_F = syrup_temp # deg F
     syrup.brix = syrup_brix
     st.caption(f"Syrup feed: {syrup_lb_hr:,.0f} lb/hr @ {syrup_brix:.1f} Bx "
                f"(from clarified juice @ {cj.brix:.2f} Bx)")

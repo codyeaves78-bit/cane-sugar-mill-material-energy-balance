@@ -11,7 +11,6 @@ from Massecuite import predict_mother_liquor_purity
 COLUMNS = [
     "Section", "Stream", "Entering, Leaving, Internal", "Flow lb/hr", "Pol %", "Brix %",
     "Purity", "Pol lb/hr", "Brix lb/hr", "Specific Gravity", "Temperature",
-    "Crystal Content (Massecuite Only)", "Predicted ML Purity (Birkett, Massecuite Only)",
 ]
 
 DISPLAY_COLUMNS = [c for c in COLUMNS if c not in ("Section", "Entering, Leaving, Internal")]

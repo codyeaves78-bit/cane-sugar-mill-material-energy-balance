@@ -3,9 +3,9 @@ import matplotlib.pyplot as plt
 from scipy.optimize import brentq
 from water_cooler import WaterCooler
 
-P = dict(T_ci=90, T_hi=205, gpm_h=75, psia_h=70, psia_c=70, U=250)
-T_HO = 110
-AREA = 300.0
+P = dict(T_ci=85, T_hi=205, gpm_h=75, psia_h=70, psia_c=70, U=250)
+T_HO = 90
+AREA = 642.0
 
 def mk(T_co, T_ho=T_HO):
     return WaterCooler(T_co=T_co, T_ho=T_ho, **P)
@@ -40,7 +40,7 @@ base = mk(130)
 rows = [("Cold water in, T_ci", "90.0", "F"),
         ("Cold water out, T_co", "130.0", "F"),
         ("Hot water in, T_hi", "205.0", "F"),
-        ("Hot water out, T_ho", "110.0", "F"),
+        (f"Hot water out, T_ho", {T_HO}, "F"),
         ("Hot water flow", "75.0", "US gal/min"),
         ("Hot mass flow", f"{base.lb_hr_h:,.0f}", "lb/hr"),
         ("Heat duty", f"{base.duty_btu_hr:,.0f}", "BTU/hr"),
@@ -57,7 +57,7 @@ for n,v,u in rows: print(f"{n:<{w}}  {v:>12}  {u}")
 
 lim = mk(130, max_T_ho(130))
 print(f"\nWith 300 ft2: best hot outlet = {max_T_ho(130):.1f} F "
-      f"(vs 110 F target), duty {lim.duty_btu_hr:,.0f} BTU/hr, cold water {lim.gpm_c:,.1f} gpm")
+      f"(vs {T_HO} F target), duty {lim.duty_btu_hr:,.0f} BTU/hr, cold water {lim.gpm_c:,.1f} gpm")
 
 # ---------- graph ----------
 fig, (ax, ax2) = plt.subplots(2, 1, figsize=(9, 9), sharex=True,
@@ -75,11 +75,11 @@ axb.plot(T_co, gpm, lw=2, color="tab:green", label="Cold water flow (gpm)")
 axb.plot(130, base.gpm_c, "o", color="tab:green", ms=7)
 axb.set_ylabel("Cold water flow (US gal/min)", color="tab:green")
 axb.tick_params(axis="y", labelcolor="tab:green")
-ax.set_title("Water cooler (75 gpm hot, 205$\\to$110 F) vs cold water outlet temperature\n"
+ax.set_title(f"Water cooler (75 gpm hot, 205$\\to${T_HO} F) vs cold water outlet temperature\n"
              f"U = {P['U']:.0f} BTU/(ft$^2$·h·F), 70 psia both sides", fontsize=11)
 
 ax2.plot(T_co, tho, lw=2, color="tab:purple", label="Best achievable T_ho @ 300 ft$^2$")
-ax2.axhline(T_HO, ls="--", color="k", lw=1.5, label="Target T_ho = 110 F")
+ax2.axhline(T_HO, ls="--", color="k", lw=1.5, label=f"Target T_ho = {T_HO} F")
 ax2.plot(130, max_T_ho(130), "o", color="tab:purple", ms=7)
 ax2.set_xlabel("Cold water outlet temperature, T_co (F)")
 ax2.set_ylabel("Hot outlet, T_ho (F)")

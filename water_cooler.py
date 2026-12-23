@@ -139,8 +139,8 @@ class WaterCooler:
 
 if __name__ == "__main__":
     floc_water_cooler = WaterCooler(
-        T_ci=90, T_co=110, T_hi=205, T_ho=120,
-        gpm_h=75, psia_c=70, psia_h=40,
+        T_ci=85, T_co=130, T_hi=205, T_ho=90,
+        gpm_h=100, psia_c=70, psia_h=40,
         U=250,  # Illustrative value; replace with the design coefficient.
     )
     floc_water_cooler.show_properties()

@@ -852,7 +852,7 @@ if __name__ == "__main__":
         tag = "  [pre-evap]" if cfg['pre_evap'] else ""
         print(f"  {n:>2}: {cfg['desc']}{tag}")
 
-    raw = 13 # select a case number here to run, you can compare to Birkett's numbers
+    raw = 5 # select a case number here to run, you can compare to Birkett's numbers
 
     if int(raw) not in CASES:
         print("Invalid selection — choose a number from 1 to 13.")
