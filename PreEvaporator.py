@@ -131,10 +131,10 @@ class PreEvaporator:
         print(f"  Heating surface:   {self.area_ft2:,} ft²")
         print(f"  U dessin:          {self.dessin_U:.4f} BTU/hr·ft²·°F")
 
-    def generate_pfd(self, show=True, save_path=None, name="Pre Evaporator"):
+    def generate_pfd(self, show=True, save_path=None, name="Pre Evaporator", dpi: int = 600):
         """Render the process flow diagram. Returns the matplotlib Figure."""
         from evaporator_diagram import plot_pre_diagram  # lazy import avoids circular dependency
-        return plot_pre_diagram(self, pre_name=name, show=show, save_path=save_path)
+        return plot_pre_diagram(self, pre_name=name, show=show, save_path=save_path, dpi=dpi)
 
     def to_excel(self, workbook, sheet_writer=None, name="Pre-Evaporator"):
         """Write this pre-evaporator to its own styled sheet (streams,

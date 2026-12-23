@@ -354,10 +354,11 @@ class EvaporatorSet:
         the next effect's calandria pressure (lb/hr). Zero unless recover_condensate_flash is on."""
         return sum(eff.condensate_flash_vapor_lb_per_hr for eff in self.evaporator_list)
 
-    def generate_pfd(self, show: bool = True, save_path: str = None, pre_evap=None):
+    def generate_pfd(self, show: bool = True, save_path: str = None, pre_evap=None, dpi: int = 600):
         """Render the process flow diagram. Pass a solved PreEvaporator to include it on the same figure."""
         from evaporator_diagram import plot_set_diagram  # lazy import avoids circular dependency
-        return plot_set_diagram(self, set_name=self.name, show=show, save_path=save_path, pre_evap=pre_evap)
+        return plot_set_diagram(self, set_name=self.name, show=show, save_path=save_path,
+                                pre_evap=pre_evap, dpi=dpi)
 
     def show_brix_list_actual(self):
         print(f"Brix of Entering Juice: {self.juice_in.brix}")

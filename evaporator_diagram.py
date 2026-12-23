@@ -31,13 +31,14 @@ def plot_set_diagram(
     show: bool = True,
     save_path: str = None,
     pre_evap=None,
+    dpi: int = 600,
 ) -> plt.Figure:
     """
     Draw a process flow diagram for a single EvaporatorSet.
     Returns the matplotlib Figure.
     """
     # Font size in points for every label in this diagram.
-    FONT_SIZE = 12.0
+    FONT_SIZE = 14.0
 
     n     = evap_set.number_of_effects
     evaps = evap_set.evaporator_list
@@ -81,7 +82,7 @@ def plot_set_diagram(
     BOX_FC = '#d6eaf8'
 
     fig_w_in = max(10.0, DW * 0.72)
-    fig, ax  = plt.subplots(figsize=(fig_w_in, 9.5), dpi=600)
+    fig, ax  = plt.subplots(figsize=(fig_w_in, 9.5), dpi=dpi)
     ax.set_xlim(0, DW)
     ax.set_ylim(-0.5, DH)
     ax.axis('off')
@@ -103,9 +104,17 @@ def plot_set_diagram(
 
     def lbl(x, y, text, ha='center', va='center',
             fs=FONT_SIZE, color='black', bold=False):
-        ax.text(x, y, text, ha=ha, va=va, fontsize=fs,
-                color=color, fontweight='bold' if bold else 'normal',
-                clip_on=False, zorder=6)
+        return ax.text(x, y, text, ha=ha, va=va, fontsize=fs,
+                       color=color, fontweight='bold' if bold else 'normal',
+                       clip_on=False, zorder=6)
+
+    def body_lbl(x, y, text, **kwargs):
+        label = lbl(x, y, text, **kwargs)
+        renderer = fig.canvas.get_renderer()
+        vessel_width = ax.transData.transform((BOX_W - 0.24, 0))[0] - ax.transData.transform((0, 0))[0]
+        while label.get_window_extent(renderer).width > vessel_width and label.get_fontsize() > 8:
+            label.set_fontsize(label.get_fontsize() - 0.5)
+        return label
 
     # ── Title ─────────────────────────────────────────────────────────────
     lbl(DW / 2, Y_TTL, set_name or 'Evaporator Set', fs=FONT_SIZE, bold=True, color='#1c2833')
@@ -120,29 +129,29 @@ def plot_set_diagram(
 
         vp = evap.vapor_pressure_psia
 
-        lbl(cx, Y_MID + 1.95, f'Effect {i + 1}',           fs=FONT_SIZE,  bold=True, color='#1a3a5c')
-        lbl(cx, Y_MID + 1.32, f'{evap.area_ft2:,.0f} ft²', fs=FONT_SIZE,   color='#566573')
+        body_lbl(cx, Y_MID + 1.95, f'Effect {i + 1}',           fs=FONT_SIZE,  bold=True, color='#1a3a5c')
+        body_lbl(cx, Y_MID + 1.32, f'{evap.area_ft2:,.0f} ft²', fs=FONT_SIZE,   color='#566573')
 
         # Pressure — psia then psig / Hg-vac
-        lbl(cx, Y_MID + 0.70, f'P: {vp:.2f} psia',  fs=FONT_SIZE, color='#1a5276')
-        lbl(cx, Y_MID + 0.30, _fmt_p2(vp),           fs=FONT_SIZE,   color='#1a5276')
+        body_lbl(cx, Y_MID + 0.70, f'P: {vp:.2f} psia',  fs=FONT_SIZE, color='#1a5276')
+        body_lbl(cx, Y_MID + 0.30, _fmt_p2(vp),           fs=FONT_SIZE,   color='#1a5276')
 
         # Temperatures
-        lbl(cx, Y_MID - 0.15, f'Cald: {evap.calandria_side.sat_temp_deg_F:.1f} °F', fs=FONT_SIZE, color=SC)
-        lbl(cx, Y_MID - 0.55, f'Juice: {evap.juice_side_out.temp_deg_F:.1f} °F',    fs=FONT_SIZE, color=JC)
+        body_lbl(cx, Y_MID - 0.15, f'Cald: {evap.calandria_side.sat_temp_deg_F:.1f} °F', fs=FONT_SIZE, color=SC)
+        body_lbl(cx, Y_MID - 0.55, f'Juice: {evap.juice_side_out.temp_deg_F:.1f} °F',    fs=FONT_SIZE, color=JC)
 
         # Boiling point elevation
-        lbl(cx, Y_MID - 0.92, f'BPE: {evap.bpe_juice:.2f} °F', fs=FONT_SIZE, color='#6c3483')
+        body_lbl(cx, Y_MID - 0.92, f'BPE: {evap.bpe_juice:.2f} °F', fs=FONT_SIZE, color='#6c3483')
 
         # Heat transfer coefficients
-        lbl(cx, Y_MID - 1.28, f'U = {evap.heat_xfer_U:.1f}', fs=FONT_SIZE, color='#117a65')
-        lbl(cx, Y_MID - 1.63,
+        body_lbl(cx, Y_MID - 1.28, f'U = {evap.heat_xfer_U:.1f}', fs=FONT_SIZE, color='#117a65')
+        body_lbl(cx, Y_MID - 1.63,
             f'Ud = {evap.dessin_U:.1f}  BTU/hr·ft²·°F', fs=FONT_SIZE, color='#555555')
 
         # Latent heats
-        lbl(cx, Y_MID - 1.98,
+        body_lbl(cx, Y_MID - 1.98,
             f'hfg stm: {evap.calandria_side.h_fg:.1f} BTU/lb', fs=FONT_SIZE, color='#922b21')
-        lbl(cx, Y_MID - 2.32,
+        body_lbl(cx, Y_MID - 2.32,
             f'hfg vap: {evap.juice_side_out.latent_heat_btu_per_lb:.1f} BTU/lb', fs=FONT_SIZE, color='#1a5276')
 
     # ── Supply steam ───────────────────────────────────────────────────────
@@ -183,14 +192,14 @@ def plot_set_diagram(
         ax.add_patch(rect)
 
         vp_pre = pre_evap.vapor_pressure_psia
-        lbl(pre_cx, Y_MID + 1.95, 'Pre-Evaporator',                                       fs=FONT_SIZE,  bold=True, color='#1a3a5c')
-        lbl(pre_cx, Y_MID + 1.32, f'{pre_evap.area_ft2:,.0f} ft²',                        fs=FONT_SIZE,   color='#566573')
-        lbl(pre_cx, Y_MID + 0.70, f'P: {vp_pre:.2f} psia',                                fs=FONT_SIZE, color='#1a5276')
-        lbl(pre_cx, Y_MID + 0.30, _fmt_p2(vp_pre),                                        fs=FONT_SIZE,   color='#1a5276')
-        lbl(pre_cx, Y_MID - 0.15, f'Cald: {pre_evap.supply_steam.sat_temp_deg_F:.1f} °F', fs=FONT_SIZE,   color=SC)
-        lbl(pre_cx, Y_MID - 0.55, f'Juice: {pre_evap.liquid_temp_deg_F:.1f} °F',          fs=FONT_SIZE,   color=JC)
-        lbl(pre_cx, Y_MID - 0.92, f'Ud = {pre_evap.dessin_U:.1f}  BTU/hr·ft²·°F',        fs=FONT_SIZE,   color='#555555')
-        lbl(pre_cx, Y_MID - 1.28, f'U ratio = {pre_evap.U_ratio:.3f}',                    fs=FONT_SIZE, color='#117a65')
+        body_lbl(pre_cx, Y_MID + 1.95, 'Pre-Evaporator',                                       fs=FONT_SIZE,  bold=True, color='#1a3a5c')
+        body_lbl(pre_cx, Y_MID + 1.32, f'{pre_evap.area_ft2:,.0f} ft²',                        fs=FONT_SIZE,   color='#566573')
+        body_lbl(pre_cx, Y_MID + 0.70, f'P: {vp_pre:.2f} psia',                                fs=FONT_SIZE, color='#1a5276')
+        body_lbl(pre_cx, Y_MID + 0.30, _fmt_p2(vp_pre),                                        fs=FONT_SIZE,   color='#1a5276')
+        body_lbl(pre_cx, Y_MID - 0.15, f'Cald: {pre_evap.supply_steam.sat_temp_deg_F:.1f} °F', fs=FONT_SIZE,   color=SC)
+        body_lbl(pre_cx, Y_MID - 0.55, f'Juice: {pre_evap.liquid_temp_deg_F:.1f} °F',          fs=FONT_SIZE,   color=JC)
+        body_lbl(pre_cx, Y_MID - 0.92, f'Ud = {pre_evap.dessin_U:.1f}  BTU/hr·ft²·°F',        fs=FONT_SIZE,   color='#555555')
+        body_lbl(pre_cx, Y_MID - 1.28, f'U ratio = {pre_evap.U_ratio:.3f}',                    fs=FONT_SIZE, color='#117a65')
 
         # Pre-evap condensate
         arr(pre_cx, Y_BOT, pre_cx, Y_COND + 0.12, color=CC, lw=1.5)
@@ -336,7 +345,7 @@ def plot_set_diagram(
 
     fig.tight_layout(pad=0.4)
     if save_path:
-        fig.savefig(save_path, dpi=600, bbox_inches='tight')
+        fig.savefig(save_path, dpi=dpi, bbox_inches='tight')
     if show:
         plt.show()
     return fig
@@ -347,10 +356,11 @@ def plot_pre_diagram(
     pre_name: str = "Pre Evaporator",
     show: bool = True,
     save_path: str = None,
+    dpi: int = 600,
 ) -> plt.Figure:
     """Draw a PFD for a single-effect PreEvaporator."""
     # Font size in points for every label in this diagram.
-    FONT_SIZE = 14.0
+    FONT_SIZE = 16.0
 
     SC = '#c0392b'
     VC = '#d35400'
@@ -376,7 +386,7 @@ def plot_pre_diagram(
     x_lft = 1.0
     x_rgt = DW - 1.0
 
-    fig, ax = plt.subplots(figsize=(10.0, 9.5), dpi=600)
+    fig, ax = plt.subplots(figsize=(10.0, 9.5), dpi=dpi)
     ax.set_xlim(0, DW)
     ax.set_ylim(0.2, DH)
     ax.axis('off')
@@ -395,9 +405,17 @@ def plot_pre_diagram(
         ax.plot([x1, x2], [y1, y2], color=color, lw=lw, ls=ls, zorder=4, clip_on=False)
 
     def lbl(x, y, text, ha='center', va='center', fs=FONT_SIZE, color='black', bold=False): # fs = font size
-        ax.text(x, y, text, ha=ha, va=va, fontsize=fs,
-                color=color, fontweight='bold' if bold else 'normal',
-                clip_on=False, zorder=6)
+        return ax.text(x, y, text, ha=ha, va=va, fontsize=fs,
+                       color=color, fontweight='bold' if bold else 'normal',
+                       clip_on=False, zorder=6)
+
+    def body_lbl(x, y, text, **kwargs):
+        label = lbl(x, y, text, **kwargs)
+        renderer = fig.canvas.get_renderer()
+        vessel_width = ax.transData.transform((BOX_W - 0.24, 0))[0] - ax.transData.transform((0, 0))[0]
+        while label.get_window_extent(renderer).width > vessel_width and label.get_fontsize() > 8:
+            label.set_fontsize(label.get_fontsize() - 0.5)
+        return label
 
     # Title
     lbl(DW / 2, Y_TTL, pre_name, fs=FONT_SIZE, bold=True, color='#1c2833')
@@ -410,14 +428,14 @@ def plot_pre_diagram(
     ax.add_patch(rect)
 
     # Labels inside body
-    lbl(cx, Y_MID + 1.95, 'Pre Evaporator',             fs=FONT_SIZE, bold=True, color='#1a3a5c')
-    lbl(cx, Y_MID + 1.32, f'{pre.area_ft2:,.0f} ft²',   fs=FONT_SIZE,  color='#566573')
-    lbl(cx, Y_MID + 0.70, f'P: {pre.vapor_pressure_psia:.2f} psia', fs=FONT_SIZE, color='#1a5276')
-    lbl(cx, Y_MID + 0.30, _fmt_p2(pre.vapor_pressure_psia),          fs=FONT_SIZE,   color='#1a5276')
-    lbl(cx, Y_MID - 0.15, f'Cald: {pre.supply_steam.sat_temp_deg_F:.1f} °F', fs=FONT_SIZE, color=SC)
-    lbl(cx, Y_MID - 0.55, f'Juice: {pre.liquid_temp_deg_F:.1f} °F',          fs=FONT_SIZE, color=JC)
-    lbl(cx, Y_MID - 1.28, f'Ud = {pre.dessin_U:.1f}  BTU/hr·ft²·°F',        fs=FONT_SIZE, color='#555555')
-    lbl(cx, Y_MID - 1.68, f'hfg stm: {pre.supply_steam.h_fg:.1f} BTU/lb',   fs=FONT_SIZE,   color='#922b21')
+    body_lbl(cx, Y_MID + 1.95, 'Pre Evaporator',             fs=FONT_SIZE, bold=True, color='#1a3a5c')
+    body_lbl(cx, Y_MID + 1.32, f'{pre.area_ft2:,.0f} ft²',   fs=FONT_SIZE,  color='#566573')
+    body_lbl(cx, Y_MID + 0.70, f'P: {pre.vapor_pressure_psia:.2f} psia', fs=FONT_SIZE, color='#1a5276')
+    body_lbl(cx, Y_MID + 0.30, _fmt_p2(pre.vapor_pressure_psia),          fs=FONT_SIZE,   color='#1a5276')
+    body_lbl(cx, Y_MID - 0.15, f'Cald: {pre.supply_steam.sat_temp_deg_F:.1f} °F', fs=FONT_SIZE, color=SC)
+    body_lbl(cx, Y_MID - 0.55, f'Juice: {pre.liquid_temp_deg_F:.1f} °F',          fs=FONT_SIZE, color=JC)
+    body_lbl(cx, Y_MID - 1.28, f'Ud = {pre.dessin_U:.1f}  BTU/hr·ft²·°F',        fs=FONT_SIZE, color='#555555')
+    body_lbl(cx, Y_MID - 1.68, f'hfg stm: {pre.supply_steam.h_fg:.1f} BTU/lb',   fs=FONT_SIZE,   color='#922b21')
 
     # Supply steam (enters left side)
     arr(x_lft, Y_MID, cx - BOX_W / 2, Y_MID, color=SC, lw=2.2)
@@ -466,7 +484,7 @@ def plot_pre_diagram(
 
     fig.tight_layout(pad=0.4)
     if save_path:
-        fig.savefig(save_path, dpi=600, bbox_inches='tight')
+        fig.savefig(save_path, dpi=dpi, bbox_inches='tight')
     if show:
         plt.show()
     return fig

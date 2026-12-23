@@ -6,6 +6,8 @@
 # Run with:  streamlit run streamlit_app.py
 
 import io
+import inspect
+import base64
 
 import time
 from datetime import datetime
@@ -105,7 +107,16 @@ if "pfd_cache" not in st.session_state:
 PFD_CACHE = st.session_state.pfd_cache
 
 
-def _pfd_button(label, state_key, fig_fn, available, unavailable_msg):
+def _embedded_pfd_image(png_bytes):
+    encoded = base64.b64encode(png_bytes).decode("ascii")
+    st.html(
+        f'<img src="data:image/png;base64,{encoded}" alt="Process flow diagram" '
+        'style="display:block;width:100%;height:auto">'
+    )
+
+
+def _pfd_button(label, state_key, fig_fn, available, unavailable_msg,
+                display_dpi=120, embedded=False):
     st.markdown(f"**{label}**")
     if not available:
         st.caption(unavailable_msg)
@@ -116,7 +127,7 @@ def _pfd_button(label, state_key, fig_fn, available, unavailable_msg):
             fig = fig_fn()
             try:
                 buf = io.BytesIO()
-                fig.savefig(buf, format="png", dpi=100, bbox_inches="tight")
+                fig.savefig(buf, format="png", dpi=display_dpi, bbox_inches="tight")
                 PFD_CACHE[f"{state_key}_png"] = buf.getvalue()
                 PFD_CACHE[f"{state_key}_error"] = None
             finally:
@@ -126,7 +137,10 @@ def _pfd_button(label, state_key, fig_fn, available, unavailable_msg):
     if PFD_CACHE.get(f"{state_key}_error"):
         st.error(f"Failed to generate PFD: {PFD_CACHE[f'{state_key}_error']}")
     elif PFD_CACHE.get(f"{state_key}_png") is not None:
-        st.image(PFD_CACHE[f"{state_key}_png"], width="stretch")
+        if embedded:
+            _embedded_pfd_image(PFD_CACHE[f"{state_key}_png"])
+        else:
+            st.image(PFD_CACHE[f"{state_key}_png"], width="stretch")
     st.divider()
 
 
@@ -1394,13 +1408,22 @@ def render_tab_evap():
 def render_evap_pfds():
     pre_3 = SOLVED.get("pre_3")
     evap_station = SOLVED.get("evap_station", [])
+
+    def generate(unit, **kwargs):
+        # A running Streamlit server can retain a class imported before the DPI
+        # option was added. A fresh process uses 300 DPI; the old class still works.
+        if "dpi" in inspect.signature(unit.generate_pfd).parameters:
+            kwargs["dpi"] = 300
+        return unit.generate_pfd(show=False, **kwargs)
+
     _pfd_button("Pre-Evaporator", "pre_3",
-                lambda: pre_3.generate_pfd(show=False),
-                pre_3 is not None, "Solve Evaporation with the Pre-Evaporator active first.")
+                lambda: generate(pre_3),
+                pre_3 is not None, "Solve Evaporation with the Pre-Evaporator active first.",
+                display_dpi=200, embedded=True)
     for evap in evap_station:
         _pfd_button(evap.name, f"evap_{evap.name}",
-                    lambda evap=evap: evap.generate_pfd(show=False, pre_evap=pre_3),
-                    True, "")
+                    lambda evap=evap: generate(evap, pre_evap=pre_3),
+                    True, "", display_dpi=200, embedded=True)
 
 
 with tab_evap:
