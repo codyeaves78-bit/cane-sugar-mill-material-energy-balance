@@ -760,7 +760,7 @@ def render_tab_pan():
     scheme_key = "FBDM" if is_fbdm else ("TBDM" if is_tbdm else ("3B" if is_3b else "2B"))
 
     cj = resolve_cj()
-    pc1, pc2 = st.columns(2)
+    pc1, pc2, ad1, ad2, ad3, ad4, ad5, ad6, dil1, dil2 = st.columns(10)
     syrup_brix = pc1.number_input("Syrup brix", value=65.0, step=0.5, key="syrup_brix")
     syrup_temp = pc2.number_input("Syrup Temp deg F", value=144.0, step=1.0, key="syrup_temp")
     syrup_lb_hr = cj.flow_lb_per_hr * cj.brix / syrup_brix
@@ -772,8 +772,8 @@ def render_tab_pan():
                f"(from clarified juice @ {cj.brix:.2f} Bx)")
 
     st.markdown("**Global pan floor settings**")
-    ad1, ad2, ad3, ad4, ad5, ad6 = st.columns(6)
-    pf_injection_water_temp_F = ad1.number_input("Injection water temp (°F)", value=90.0, step=1.0,
+
+    pf_injection_water_temp_F = ad1.number_input("Inj water temp (°F)", value=90.0, step=1.0,
                                                   key="pf_inj_water")
     pf_condenser_leg_temp_drop_F = ad2.number_input("Condenser leg ΔT (°F)", value=5.0, step=0.5,
                                                      key="pf_cond_leg")
@@ -785,13 +785,13 @@ def render_tab_pan():
     else:
         pf_b_magma_brix = pf_b_remelt_brix = None
 
-    dil1, dil2 = st.columns(2)
+
     pf_a_mol_dilution_brix = dil1.number_input(
-        "A molasses dilution brix", value=77.0, step=0.5, key="pf_a_mol_dilution_brix"
+        "A mol dilution brix", value=77.0, step=0.5, key="pf_a_mol_dilution_brix"
     )
     if not is_2b:
         pf_b_mol_dilution_brix = dil2.number_input(
-            "B molasses dilution brix", value=77.0, step=0.5, key="pf_b_mol_dilution_brix"
+            "B mol dilution brix", value=77.0, step=0.5, key="pf_b_mol_dilution_brix"
         )
     else:
         pf_b_mol_dilution_brix = None
@@ -874,7 +874,7 @@ def render_tab_pan():
     st.markdown("**C Crystallizer / Reheater** (low-grade cooling train)")
     cc1, cc2, cc3 = st.columns(3)
     cryst_temp_out = cc1.number_input("Crystallizer masse out (°F)", value=120.0, step=1.0)
-    cryst_ml_purity_out = cc2.number_input("Crystallizer Mother Liquor Purity out (%)", value=38.0, step=1.0)
+    cryst_ml_purity_out = cc2.number_input("Crystallizer Mother Liquor Purity out (%)", value=38.0, step=0.5)
     reheat_temp_out = cc3.number_input("Reheater masse out (°F)", value=140.0, step=1.0)
     st.caption("Cooling water fixed 85→105°F, reheat water fixed 150→135°F.")
 
@@ -892,56 +892,56 @@ def render_tab_pan():
 
     st.markdown("**Split fractions**")
     if is_fbdm:
-        s1, s2, s3, s4 = st.columns(4)
-        syrup_to_A1 = s1.number_input("Syrup to A1 pans (%)", value=75.0)
-        syrup_to_A2 = s2.number_input("Syrup to A2 pans (%)", value=20.0)
-        a1_to_A2 = s3.number_input("A1 mol to A2 (%)", value=80.0)
-        a1_to_grain = s4.number_input("A1 mol to grain (%)", value=3.0)
-        s5, s6, s7, s8 = st.columns(4)
-        a2_to_grain = s5.number_input("A2 mol to grain (%)", value=0.0)
-        b_to_grain = s6.number_input("B mol to grain (%)", value=10.0)
-        b_A1_footing = s7.number_input("B magma A1 footing (%)", value=10.0)
-        b_A2_footing = s8.number_input("B magma A2 footing (%)", value=10.0)
-        s9, s10 = st.columns(2)
-        c_B_footing = s9.number_input("C magma B footing (%)", value=84.0)
+        s1, s2, s3, s4, s5, s6, s7, s8, s9 = st.columns(9)
+        syrup_to_A1 = s1.number_input("Syrup to A1 pans (%)", value=75.0, step=1.0)
+        syrup_to_A2 = s2.number_input("Syrup to A2 pans (%)", value=20.0, step=1.0)
+        a1_to_A2 = s3.number_input("A1 mol to A2 (%)", value=80.0, step=1.0)
+        a1_to_grain = s4.number_input("A1 mol to grain (%)", value=3.0, step=1.0)
+
+        a2_to_grain = s5.number_input("A2 mol to grain (%)", value=0.0, step=1.0)
+        b_to_grain = s6.number_input("B mol to grain (%)", value=10.0, step=1.0)
+        b_A1_footing = s7.number_input("B magma A1 footing (%)", value=10.0, step=1.0)
+        b_A2_footing = s8.number_input("B magma A2 footing (%)", value=10.0, step=1.0)
+
+        c_B_footing = s9.number_input("C magma B footing (%)", value=84.0, step=1.0)
     elif is_tbdm:
         s1, s2, s3, s4 = st.columns(4)
-        c_remelt = s1.number_input("C magma remelt (%)", value=16.0)
-        b_remelt = s2.number_input("B magma remelt (%)", value=80.0)
-        syrup_grain = s3.number_input("Syrup to grain (%)", value=1.0)
-        a_to_grain = s4.number_input("A mol to grain (%)", value=3.0)
+        c_remelt = s1.number_input("C magma remelt (%)", value=16.0 , step=1.0)
+        b_remelt = s2.number_input("B magma remelt (%)", value=80.0 , step=1.0)
+        syrup_grain = s3.number_input("Syrup to grain (%)", value=1.0 , step=1.0)
+        a_to_grain = s4.number_input("A mol to grain (%)", value=3.0 , step=1.0)
         s5, s6, s7, s8 = st.columns(4)
-        b_to_grain = s5.number_input("B mol to grain (%)", value=10.0)
-        a_top_off = s6.number_input("A mol top-off (%)", value=0.0)
-        b_top_off = s7.number_input("B mol top-off (%)", value=0.0)
-        c_top_off = s8.number_input("C mol top-off (%)", value=0.0)
+        b_to_grain = s5.number_input("B mol to grain (%)", value=10.0 , step=1.0)
+        a_top_off = s6.number_input("A mol top-off (%)", value=0.0 , step=1.0)
+        b_top_off = s7.number_input("B mol top-off (%)", value=0.0 , step=1.0)
+        c_top_off = s8.number_input("C mol top-off (%)", value=0.0 , step=1.0)
         if b_top_off or c_top_off:
             st.caption("Molasses top-off recycles already-boiled molasses back through its own pan — "
                        "usually undesirable, since the extra pass raises color.")
     elif is_3b:
         s1, s2, s3, s4 = st.columns(4)
-        c_magma_A_footing = s1.number_input("C magma A footing (%)", value=40.0)
-        c_magma_B_footing = s2.number_input("C magma B footing (%)", value=40.0)
-        syrup_grain = s3.number_input("Syrup to grain (%)", value=1.0)
-        a_to_grain = s4.number_input("A mol to grain (%)", value=3.0)
+        c_magma_A_footing = s1.number_input("C magma A footing (%)", value=40.0 , step=1.0)
+        c_magma_B_footing = s2.number_input("C magma B footing (%)", value=40.0 , step=1.0)
+        syrup_grain = s3.number_input("Syrup to grain (%)", value=1.0 , step=1.0)
+        a_to_grain = s4.number_input("A mol to grain (%)", value=3.0 , step=1.0)
         s5, s6, s7, s8 = st.columns(4)
-        b_to_grain = s5.number_input("B mol to grain (%)", value=10.0)
-        a_top_off = s6.number_input("A mol top-off (%)", value=0.0)
-        b_top_off = s7.number_input("B mol top-off (%)", value=0.0)
-        c_top_off = s8.number_input("C mol top-off (%)", value=0.0)
+        b_to_grain = s5.number_input("B mol to grain (%)", value=10.0 , step=1.0)
+        a_top_off = s6.number_input("A mol top-off (%)", value=0.0 , step=1.0)
+        b_top_off = s7.number_input("B mol top-off (%)", value=0.0 , step=1.0)
+        c_top_off = s8.number_input("C mol top-off (%)", value=0.0 , step=1.0)
         st.caption(f"C magma remainder to remelt: {max(100.0 - c_magma_A_footing - c_magma_B_footing, 0.0):.1f}%")
         if b_top_off or c_top_off:
             st.caption("Molasses top-off recycles already-boiled molasses back through its own pan — "
                        "usually undesirable, since the extra pass raises color.")
     else:  # Two Boiling
         s1, s2, s3, s4 = st.columns(4)
-        c_remelt = s1.number_input("C magma remelt (%)", value=20.0)
-        syrup_grain = s2.number_input("Syrup to grain (%)", value=1.0)
-        syrup_to_C = s3.number_input("Syrup to C pans (%)", value=5.0)
-        a_to_grain = s4.number_input("A mol to grain (%)", value=3.0)
+        c_remelt = s1.number_input("C magma remelt (%)", value=20.0, step=1.0)
+        syrup_grain = s2.number_input("Syrup to grain (%)", value=1.0 , step=1.0)
+        syrup_to_C = s3.number_input("Syrup to C pans (%)", value=5.0 , step=1.0)
+        a_to_grain = s4.number_input("A mol to grain (%)", value=3.0 , step=1.0)
         s5, s6 = st.columns(2)
-        a_top_off = s5.number_input("A mol top-off (%)", value=30.0)
-        c_top_off = s6.number_input("C mol top-off (%)", value=0.0)
+        a_top_off = s5.number_input("A mol top-off (%)", value=30.0 , step=1.0)
+        c_top_off = s6.number_input("C mol top-off (%)", value=0.0 , step=1.0)
         if c_top_off:
             st.caption("Molasses top-off recycles already-boiled molasses back through its own pan — "
                        "usually undesirable, since the extra pass raises color.")
