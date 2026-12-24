@@ -401,7 +401,7 @@ def plot_three_boiling(tb, show: bool = True, save_path: str = None,
 
     def style(tab, name_col):
         tab.auto_set_font_size(False)
-        tab.set_fontsize(12)
+        tab.set_fontsize(16)
         for (r, c), cell in tab.get_celld().items():
             cell.set_edgecolor('#bfbfbf')
             if r == 0:
@@ -427,7 +427,7 @@ def plot_three_boiling(tb, show: bool = True, save_path: str = None,
         tab.auto_set_column_width([0, 1, 2, 3, 4])
 
     axt.text(0.5, 0.385, 'STREAMS NOT SHOWN — WATER', transform=axt.transAxes,
-             fontsize=10.5, fontweight='bold', color='#305496', ha='center')
+             fontsize=12, fontweight='bold', color='#305496', ha='center')
 
     wcols = ['Stream', 'Flow (lb/hr)']
     for block, bbox in [(wleft,  [0.01, 0.06, 0.47, 0.30]),
@@ -440,7 +440,7 @@ def plot_three_boiling(tb, show: bool = True, save_path: str = None,
     axt.text(0.01, 0.008,
              f'Total fresh water in (wash + mingler + remelt + dilution) = {total_in:,.0f} lb/hr'
              f'        Total water evaporated (all pans) = {total_evap:,.0f} lb/hr',
-             transform=axt.transAxes, fontsize=9, color='#1c2833', fontweight='bold')
+             transform=axt.transAxes, fontsize=12, color='#1c2833', fontweight='bold')
 
     steam_cells = [[name, steam_types.get(pan.steam_type, str(pan.steam_type)),
                     f'{pan.steam_flow_lb_hr:,.0f}'] for name, pan in pans]

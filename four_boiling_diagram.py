@@ -432,7 +432,7 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
 
     def style(tab, name_col):
         tab.auto_set_font_size(False)
-        tab.set_fontsize(12)
+        tab.set_fontsize(16)
         for (r, c), cell in tab.get_celld().items():
             cell.set_edgecolor('#bfbfbf')
             if r == 0:
