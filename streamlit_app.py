@@ -563,39 +563,76 @@ def render_tab_heat():
     cold_juice = clar.limed_juice_cold_stream
 
     mode = st.radio("Flow arrangement", ["parallel", "series"], horizontal=True)
-    heater_rows = [
-        {"Group": "V1 Heaters", "Steam Type": "V1", "Steam Pressure (psia)": float(DEFAULT_V1_PSIA),
-         "U (Btu/hr·ft²·°F)": 200.0, "Area (ft²)": 11000.0},
-        {"Group": "Exhaust Heaters", "Steam Type": "Exhaust", "Steam Pressure (psia)": 30.0,
-         "U (Btu/hr·ft²·°F)": 200.0, "Area (ft²)": 5000.0},
-    ]
+
     if mode == "parallel":
-        heater_defaults = pd.DataFrame([{**heater_rows[0], "Split %": 75.0},
-                                         {**heater_rows[1], "Split %": 25.0}])
-    else:
-        heater_defaults = pd.DataFrame(heater_rows)
 
-    st.markdown("###### Input Table")
-    heater_df = st.data_editor(
-        heater_defaults, hide_index=True, use_container_width=True, num_rows="fixed",
-        column_config={"Steam Type": st.column_config.SelectboxColumn(options=STEAM_TYPES)},
-        key=f"heater_editor_{mode}",
-    )
-
-    if mode == "series":
-        t1, t2 = st.columns(2)
-        primary_temp_out = t1.number_input(
-            f"{heater_df.iloc[0]['Group']} exit temp (°F)", value=180.0, step=1.0,
-            key="primary_temp_out",
-        )
-        t2.number_input(
-            f"{heater_df.iloc[1]['Group']} exit temp (°F) 🔒", value=float(juice_T_out), step=1.0,
+        # First Row
+        ph1, ph2, ph3, ph4, ph5, ph6, ph7 = st.columns(7)
+        with ph1:
+            group_1 = st.text_input(label="Group", value="V1 Heaters", key="primary_heater")
+        with ph2:
+            group_1_steam = st.selectbox(label="Steam Type", options=STEAM_TYPES, index=1, key="prim_steam")
+        with ph3:
+            group_1_psia = st.number_input(label="Steam Pressure (psia)", value=21.0, min_value=1.0, max_value=60.0, step=0.5, key="prim_psia")
+        with ph4:
+            group_1_U = st.number_input(label="U (Btu/hr·ft²·°F)", value=220.0, min_value=1.0, max_value=2000.0, step=10.0, key="prim_U")
+        with ph5:
+            group_1_A = st.number_input(label="Area (ft2)", value=11000.0, min_value=1.0, max_value=10_000_000.0, step=100.0, key='prim_A')
+        with ph6:
+            group_1_split = st.number_input(label="Split%", value=75.0, max_value=100.0, min_value=0.0, step=5.0, key="prim_split")
+        with ph7:
+            group_1_Tout = st.number_input(
+            f"Exit temp (°F) 🔒", value=float(juice_T_out), step=1.0,
             disabled=True, help="Fixed to the sidebar's \"Limed juice hot temp (°F)\" input.",
-            key="secondary_temp_out",
-        )
-        temp_outs = [primary_temp_out, juice_T_out]
+            key="prim_temp_out",
+            )
+
+        # Second Row
+        sh1, sh2, sh3, sh4, sh5, sh6, sh7 = st.columns(7)
+        with sh1:
+            group_2 = st.text_input(label="Group", value="Exhaust Heaters", key="seconday_heaters")
+        with sh2:
+            group_2_steam = st.selectbox(label="Steam Type", options=STEAM_TYPES, index=0, key="sec_steam")
+        with sh3:
+            group_2_psia = st.number_input(label="Steam Pressure (psia)", value=30.0, min_value=1.0, max_value=60.0, step=0.5, key='sec_psia')
+        with sh4:
+            group_2_U = st.number_input(label="U (Btu/hr·ft²·°F)", value=220.0, min_value=1.0, max_value=2000.0, step=10.0, key="sec_U")
+        with sh5:
+            group_2_A = st.number_input(label="Area (ft2)", value=5000.0, min_value=1.0, max_value=10_000_000.0, step=100.0, key='sec_A')
+        with sh6:
+            group_2_split = st.number_input(label="Split%", value=25.0, max_value=100.0, min_value=0.0, step=5.0, key='sec_split')
+        with sh7:
+            group_2_Tout = st.number_input(
+                f"Exit temp (°F) 🔒", value=float(juice_T_out), step=1.0,
+                disabled=True, help="Fixed to the sidebar's \"Limed juice hot temp (°F)\" input.",
+                key="secondary_temp_out",
+            )
+
     else:
-        temp_outs = [juice_T_out] * len(heater_df)
+
+        # First Row
+        hc1, hc2, hc3, hc4, hc5, hc6, hc7 = st.columns(7)
+        group_1 = hc1.text_input(label="Group", value="V1 Heaters", key="series_group_1")
+        group_1_steam = hc2.selectbox(label="Steam Type", options=STEAM_TYPES, index=1, key="series_steam_1")
+        group_1_psia = hc3.number_input(label="Steam Pressure (psia)", value=float(DEFAULT_V1_PSIA), min_value=1.0, max_value=60.0, step=0.5, key="series_psia_1")
+        group_1_U = hc4.number_input(label="U (Btu/hr·ft²·°F)", value=220.0, min_value=1.0, max_value=2000.0, step=10.0, key="series_U_1")
+        group_1_A = hc5.number_input(label="Area (ft2)", value=11000.0, min_value=1.0, max_value=10_000_000.0, step=100.0, key="series_A_1")
+        hc6.number_input(label="Split% 🔒", value=100.0, disabled=True, key="series_split_1")
+        group_1_Tout = hc7.number_input(label="Exit temp (°F)", value=180.0, step=5.0, key="series_temp_1")
+
+        # Second Row
+        hc1, hc2, hc3, hc4, hc5, hc6, hc7 = st.columns(7)
+        group_2 = hc1.text_input(label="Group", value="Exhaust Heaters", key="series_group_2")
+        group_2_steam = hc2.selectbox(label="Steam Type", options=STEAM_TYPES, index=0, key="series_steam_2")
+        group_2_psia = hc3.number_input(label="Steam Pressure (psia)", value=30.0, min_value=1.0, max_value=60.0, step=0.5, key="series_psia_2")
+        group_2_U = hc4.number_input(label="U (Btu/hr·ft²·°F)", value=220.0, min_value=1.0, max_value=2000.0, step=10.0, key="series_U_2")
+        group_2_A = hc5.number_input(label="Area (ft2)", value=5000.0, min_value=1.0, max_value=10_000_000.0, step=100.0, key="series_A_2")
+        hc6.number_input(label="Split% 🔒", value=100.0, disabled=True, key="series_split_2")
+        group_2_Tout = hc7.number_input(
+            f"Exit temp (°F) 🔒", value=float(juice_T_out), step=1.0,
+            disabled=True, help="Fixed to the sidebar's \"Limed juice hot temp (°F)\" input.",
+            key="series_temp_2",
+        )
 
     st.divider()
     st.subheader("Clarified Juice Heater")
@@ -615,16 +652,24 @@ def render_tab_heat():
             heater_objs = [
                 JuiceHeaterShellTube(
                     cold_stream=cold_juice,
-                    hot_stream=SteamStream(x=1, P=row["Steam Pressure (psia)"]),
-                    name=row["Group"],
-                    juice_out_temp_degF=temp_outs[i],
-                    U_btu_per_ft2_degF=row["U (Btu/hr·ft²·°F)"],
-                    installed_area_ft2=row["Area (ft²)"],
-                    steam_type=STEAM_TYPES.index(row["Steam Type"]),
-                )
-                for i, (_, row) in enumerate(heater_df.iterrows())
+                    hot_stream=SteamStream(x=1, P=group_1_psia),
+                    name=group_1,
+                    juice_out_temp_degF=group_1_Tout,
+                    U_btu_per_ft2_degF=group_1_U,
+                    installed_area_ft2=group_1_A,
+                    steam_type=STEAM_TYPES.index(group_1_steam),
+                ),
+                JuiceHeaterShellTube(
+                    cold_stream=cold_juice,
+                    hot_stream=SteamStream(x=1, P=group_2_psia),
+                    name=group_2,
+                    juice_out_temp_degF=group_2_Tout,
+                    U_btu_per_ft2_degF=group_2_U,
+                    installed_area_ft2=group_2_A,
+                    steam_type=STEAM_TYPES.index(group_2_steam),
+                ),
             ]
-            split_pcts = list(heater_df["Split %"]) if mode == "parallel" else None
+            split_pcts = [group_1_split, group_2_split] if mode == "parallel" else None
             juice_heaters = JuiceHeatingStation(
                 cold_stream=cold_juice, heaters=heater_objs, mode=mode,
                 split_pcts=split_pcts,
