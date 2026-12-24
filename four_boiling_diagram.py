@@ -129,8 +129,14 @@ def _collect_water(fb):
 
 
 def plot_four_boiling(fb, show: bool = True, save_path: str = None,
-                      include_table: bool = False) -> plt.Figure:
-    """Draw the annotated pan-floor PFD, with optional stream tables."""
+                      include_table: bool = False, *,
+                      display_dpi: float = 100, export_dpi: float = 300) -> plt.Figure:
+    """Draw an annotated PFD with a compact utility summary.
+
+    Set include_table=True for all stream, water and pan heating-steam tables.
+    display_dpi controls the interactive canvas; export_dpi controls raster
+    exports. A .pdf or .svg save_path preserves vector lines and text.
+    """
     DW, DH = 27.0, 15.8
     stream_rows = {r[0]: r for r in _collect_streams(fb)}
 
@@ -146,7 +152,7 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
     GRAY = '#5d6d7e'
 
     if include_table:
-        fig = plt.figure(figsize=(24.0, 35.0), dpi=600)
+        fig = plt.figure(figsize=(24.0, 35.0), dpi=display_dpi)
         gs  = fig.add_gridspec(3, 1, height_ratios=[13.7, 8.8, 2.8], hspace=0.03)
         ax  = fig.add_subplot(gs[0])
         axt = fig.add_subplot(gs[1])
@@ -154,13 +160,13 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
         axs = fig.add_subplot(gs[2])
         axs.axis('off')
     else:
-        fig, ax = plt.subplots(figsize=(24.0, 13.5), dpi=600)
+        fig, ax = plt.subplots(figsize=(24.0, 13.5), dpi=display_dpi)
         axt = None
         fig.subplots_adjust(left=0.015, right=0.99, bottom=0.02, top=0.99)
     fig.patch.set_facecolor('#f8f9fa')
 
     ax.set_xlim(-2.0, DW + 2.5)
-    ax.set_ylim(-1.1, DH + 0.15)
+    ax.set_ylim(-1.8, DH + 0.15)
     ax.set_aspect('equal')
     ax.axis('off')
 
@@ -403,17 +409,30 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
     lbl(DW / 2, DH - 0.15, 'Four Boiling Double Magma — Pan Floor PFD',
         fs=15, bold=True)
 
+    pans = [('A1', fb.A1_pans), ('A2', fb.A2_pans), ('B', fb.B_pans),
+            ('Grain', fb.grain_pans), ('C', fb.C_pans)]
+    steam_types = {0: 'Exhaust', 1: 'V1', 2: 'V2', 3: 'V3', 4: 'V4'}
+    wleft, wright, (total_in, total_evap) = _collect_water(fb)
+    steam_by_source = {}
+    for _, pan_unit in pans:
+        source = steam_types.get(pan_unit.steam_type, str(pan_unit.steam_type))
+        steam_by_source[source] = steam_by_source.get(source, 0.0) + pan_unit.steam_flow_lb_hr
+    steam_summary = '; '.join(f'{source}: {flow:,.0f}' for source, flow in steam_by_source.items())
+    lbl(DW / 2, -1.15,
+        f'Fresh water: {total_in:,.0f} lb/hr  |  Evaporated: {total_evap:,.0f} lb/hr\n'
+        f'Pan heating steam (lb/hr) — {steam_summary}', fs=10, color=GRAY)
+
     # ══ Stream table ══════════════════════════════════════════════════════
     if not include_table:
         if save_path:
-            fig.savefig(save_path, dpi=600, bbox_inches='tight')
+            fig.savefig(save_path, dpi=export_dpi, bbox_inches='tight')
         if show:
             plt.show()
         return fig
 
     def style(tab, name_col):
         tab.auto_set_font_size(False)
-        tab.set_fontsize(16)
+        tab.set_fontsize(12)
         for (r, c), cell in tab.get_celld().items():
             cell.set_edgecolor('#bfbfbf')
             if r == 0:
@@ -439,7 +458,6 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
         tab.auto_set_column_width([0, 1, 2, 3, 4])
 
     # ── Streams not shown: water additions & evaporation ─────────────────
-    wleft, wright, (total_in, total_evap) = _collect_water(fb)
     axt.text(0.5, 0.405, 'STREAMS NOT SHOWN — WATER', transform=axt.transAxes,
              fontsize=12, fontweight='bold', color='#305496', ha='center')
 
@@ -456,9 +474,6 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
              f'        Total water evaporated (all pans) = {total_evap:,.0f} lb/hr',
              transform=axt.transAxes, fontsize=12, color='#1c2833', fontweight='bold')
 
-    steam_types = {0: 'Exhaust', 1: 'V1', 2: 'V2', 3: 'V3', 4: 'V4'}
-    pans = [('A1', fb.A1_pans), ('A2', fb.A2_pans), ('B', fb.B_pans),
-            ('Grain', fb.grain_pans), ('C', fb.C_pans)]
     steam_cells = [[name, steam_types.get(pan.steam_type, str(pan.steam_type)),
                     f'{pan.steam_flow_lb_hr:,.0f}'] for name, pan in pans]
     steam_cells.append(['TOTAL', '', f'{sum(pan.steam_flow_lb_hr for _, pan in pans):,.0f}'])
@@ -470,7 +485,8 @@ def plot_four_boiling(fb, show: bool = True, save_path: str = None,
     tab.auto_set_column_width([0, 1, 2])
 
     if save_path:
-        fig.savefig(save_path, dpi=600, bbox_inches='tight')
+        fig.savefig(save_path, dpi=export_dpi, bbox_inches='tight')
     if show:
         plt.show()
     return fig
+

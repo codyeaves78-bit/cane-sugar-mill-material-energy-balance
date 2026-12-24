@@ -1,8 +1,7 @@
 # Process flow diagram for ThreeBoiling objects (single magma stage).
 #
-# Same conventions as three_boiling_diagram: the drawing carries NO data —
-# every process stream gets a numbered tag, and a table below lists each
-# stream's flow, brix, and purity. Water additions are tabulated separately.
+# Main streams show flow, Brix and purity; internal splits retain tags.
+# Massecuite properties appear inside pans. Full tables are optional.
 #
 # Topology (matches ThreeBoiling._solve):
 #   syrup+remelt -> A / Grain           A mol -> A top-off / B / Grain
@@ -32,8 +31,8 @@ def _collect_streams(tb):
         return pan.massecuite_flow_lb_hr, pan.masse_brix, pan.masse_purity
 
     rows = [
-        (1,  "Syrup from Evaporators",  tb.syrup.flow_lb_per_hr, tb.syrup.brix, tb.syrup.purity),
-        (2,  "Remelt Return to Syrup",  cr.flow_lb_per_hr, cr.brix, cr.purity),
+        (1,  "Syrup",  tb.syrup.flow_lb_per_hr, tb.syrup.brix, tb.syrup.purity),
+        (2,  "Remelt",  cr.flow_lb_per_hr, cr.brix, cr.purity),
         (3,  "Syrup to A Pans",         split(saf, tb.syrup_to_A_pans_pct), saf.brix, saf.purity),
         (4,  "Syrup to Grain Pans",     split(saf, tb.syrup_to_grain_pct),  saf.brix, saf.purity),
         (5,  "A Massecuite",            *pan_masse(tb.A_pans)),
@@ -98,10 +97,16 @@ def _collect_water(tb):
 
 
 def plot_three_boiling(tb, show: bool = True, save_path: str = None,
-                       include_table: bool = True) -> plt.Figure:
-    """Draw the three-boiling (single-magma) PFD, with a stream table below
-    unless include_table=False (diagram only, e.g. for embedding in Excel)."""
+                       include_table: bool = False, *,
+                       display_dpi: float = 100, export_dpi: float = 300) -> plt.Figure:
+    """Draw an annotated PFD with a compact utility summary.
+
+    Set include_table=True for all stream, water and pan heating-steam tables.
+    display_dpi controls the interactive canvas; export_dpi controls raster
+    exports. A .pdf or .svg save_path preserves vector lines and text.
+    """
     DW, DH = 25.8, 16.6
+    stream_rows = {r[0]: r for r in _collect_streams(tb)}
 
     SYRC = '#1e8449'   # syrup / feed
     MASC = '#6c3483'   # massecuite
@@ -114,18 +119,21 @@ def plot_three_boiling(tb, show: bool = True, save_path: str = None,
     GRAY = '#5d6d7e'
 
     if include_table:
-        fig = plt.figure(figsize=(18.0, 19.8))
-        gs  = fig.add_gridspec(2, 1, height_ratios=[11.8, 7.4], hspace=0.03)
+        fig = plt.figure(figsize=(24.0, 35.0), dpi=display_dpi)
+        gs  = fig.add_gridspec(3, 1, height_ratios=[13.7, 8.8, 2.8], hspace=0.03)
         ax  = fig.add_subplot(gs[0])
         axt = fig.add_subplot(gs[1])
         axt.axis('off')
+        axs = fig.add_subplot(gs[2])
+        axs.axis('off')
     else:
-        fig, ax = plt.subplots(figsize=(18.0, 12.2))
+        fig, ax = plt.subplots(figsize=(24.0, 13.5), dpi=display_dpi)
         axt = None
+        fig.subplots_adjust(left=0.015, right=0.99, bottom=0.02, top=0.99)
     fig.patch.set_facecolor('#f8f9fa')
 
-    ax.set_xlim(0, DW)
-    ax.set_ylim(0, DH)
+    ax.set_xlim(-2.0, DW + 3.5)
+    ax.set_ylim(-1.8, DH + 0.15)
     ax.set_aspect('equal')
     ax.axis('off')
 
@@ -147,7 +155,7 @@ def plot_three_boiling(tb, show: bool = True, save_path: str = None,
     def tag(x, y, num, color):
         ax.add_patch(mpatches.Circle((x, y), 0.30, facecolor='white',
                                      edgecolor=color, lw=1.6, zorder=6))
-        ax.text(x, y, str(num), ha='center', va='center', fontsize=7.5,
+        ax.text(x, y, str(num), ha='center', va='center', fontsize=10.5,
                 fontweight='bold', color=color, zorder=7)
 
     def lbl(x, y, text, fs=9, color='#1c2833', bold=False, ha='center', va='center'):
@@ -161,26 +169,31 @@ def plot_three_boiling(tb, show: bool = True, save_path: str = None,
                (cx + h, y0 + 1.7), (cx + h, y0)]
         ax.add_patch(mpatches.Polygon(pts, closed=True, facecolor=EQ_FC,
                                       edgecolor=EQ_EC, lw=2.0, zorder=2))
-        lbl(cx, y0 + 1.0, name, fs=12, bold=True, color='#1a3a5c')
+        number = {'A': 5, 'B': 11, 'Grain': 16, 'C': 17}[name]
+        row = stream_rows[number]
+        lbl(cx, y0 + 1.55, name, fs=12, bold=True, color='#1a3a5c')
+        lbl(cx, y0 + 0.70,
+            f'Massecuite [{number}]\n{row[2]:,.0f} lb/hr\n'
+            f'Brix: {row[3]:.2f}%\nPurity: {row[4]:.1f}%', fs=12, color='#1a3a5c')
 
     def cen(cx, y0, name):
         pts = [(cx - 0.85, y0 + 1.0), (cx + 0.85, y0 + 1.0),
                (cx + 0.45, y0), (cx - 0.45, y0)]
         ax.add_patch(mpatches.Polygon(pts, closed=True, facecolor=EQ_FC,
                                       edgecolor=EQ_EC, lw=1.8, zorder=2))
-        lbl(cx, y0 + 0.62, name, fs=7.5, color=GRAY)
+        lbl(cx, y0 + 0.5, name, fs=10.5, color=GRAY)
 
     def mingler(cx, cy, name):
         ax.add_patch(mpatches.Rectangle((cx - 0.8, cy - 0.25), 1.6, 0.5,
                                         facecolor='white', edgecolor=EQ_EC,
-                                        lw=1.6, hatch='//', zorder=2))
-        lbl(cx + 0.95, cy, name, fs=7.5, color=GRAY, ha='left')
+                                        lw=1.6, zorder=2))
+        lbl(cx, cy, name, fs=10.5, color=GRAY)
 
     def tank(cx, cy, w, h, name):
         ax.plot([cx - w/2, cx - w/2, cx + w/2, cx + w/2],
                 [cy + h/2, cy - h/2, cy - h/2, cy + h/2],
                 color=EQ_EC, lw=1.8, zorder=2)
-        lbl(cx, cy, name, fs=7.5, color=GRAY)
+        lbl(cx, cy, name, fs=10.5, color=GRAY)
 
     def heatx_box(cx, cy, name):
         s = 0.42
@@ -188,13 +201,13 @@ def plot_three_boiling(tb, show: bool = True, save_path: str = None,
                                         facecolor='white', edgecolor=EQ_EC, lw=1.6, zorder=2))
         ax.plot([cx - s, cx + s], [cy - s, cy + s], color=EQ_EC, lw=1.0, zorder=3)
         ax.plot([cx - s, cx + s], [cy + s, cy - s], color=EQ_EC, lw=1.0, zorder=3)
-        lbl(cx + 0.65, cy, name, fs=7.5, color=GRAY, ha='left')
+        lbl(cx + 0.65, cy, name, fs=10.5, color=GRAY, ha='left')
 
     def reheater(cx, cy, name):
         ax.add_patch(mpatches.Circle((cx, cy), 0.45, facecolor='white',
                                      edgecolor=EQ_EC, lw=1.6, zorder=2))
         lbl(cx, cy, '~', fs=13, color=EQ_EC, bold=True)
-        lbl(cx + 0.65, cy, name, fs=7.5, color=GRAY, ha='left')
+        lbl(cx + 0.65, cy, name, fs=10.5, color=GRAY, ha='left')
 
     # ── Equipment placement ───────────────────────────────────────────────
     PX = {'A': 4.0, 'B': 10.0, 'GR': 15.0, 'C': 20.0}
@@ -221,8 +234,6 @@ def plot_three_boiling(tb, show: bool = True, save_path: str = None,
     # ══ Streams ═══════════════════════════════════════════════════════════
     # 1 syrup from evaporators, 2 remelt return joining it
     seg([(0.5, Y_SYR), (PX['GR'] - 0.25, Y_SYR)], SYRC, lw=2.2)
-    lbl(0.5, Y_SYR + 0.45, 'Syrup from Evaporators', fs=9.5, bold=True,
-        color=SYRC, ha='left')
     tag(0.8, Y_SYR, 1, SYRC)
     dot(1.3, Y_SYR, SYRC)
     seg([(9.6, 1.65), (1.3, 1.65), (1.3, Y_SYR - 0.5)], RMC)
@@ -261,7 +272,6 @@ def plot_three_boiling(tb, show: bool = True, save_path: str = None,
     # alongside stream 2's horizontal leg.
     seg([(PX['A'], CEN0), (PX['A'], 2.5), (2.2, 2.5)], SUGC, lw=2.0)
     arr(2.2, 2.5, 2.2, 0.35, SUGC, lw=2.2)
-    lbl(2.2, 0.12, 'A Raw Sugar', fs=9.5, bold=True, color=SUGC)
     tag(PX['A'], 4.5, 6, SUGC)
 
     # 12 B sugar -> raw sugar (terminal product — no B magma stage)
@@ -272,7 +282,6 @@ def plot_three_boiling(tb, show: bool = True, save_path: str = None,
     # molasses network.
     seg([(PX['B'], CEN0), (PX['B'], 2.5), (6.6, 2.5)], SUGC, lw=2.0)
     arr(6.6, 2.5, 6.6, 0.35, SUGC, lw=2.2)
-    lbl(6.6, 0.12, 'B Raw Sugar', fs=9.5, bold=True, color=SUGC)
     tag(PX['B'], 4.5, 12, SUGC)
 
     # 7..10 A molasses (diluted) splits: top-off to A, B, Grain
@@ -331,7 +340,6 @@ def plot_three_boiling(tb, show: bool = True, save_path: str = None,
     # 23 final molasses out — extended past the C-magma return loops (20, 21)
     # so the line and label don't run through their verticals at x=22.2/22.7
     arr(PX['C'] + 0.85, 4.85, 24.7, 4.85, FINC, lw=2.2)
-    lbl(24.9, 5.6, 'Final\nMolasses', fs=9.5, bold=True, color=FINC, ha='left')
     tag(23.2, 4.85, 23, FINC)
 
     # 25 C molasses top-off — taps the same point the final molasses leaves
@@ -342,20 +350,49 @@ def plot_three_boiling(tb, show: bool = True, save_path: str = None,
     arr(21.9, 11.0, PX['C'] + 1.2, 11.0, MOLC)
     tag(21.9, 7.9, 25, MOLC)
 
+    # Main-stream properties; split paths retain their numbered tags.
+    full_labels = {
+        1: (1, 14.55, SYRC, 'right'),
+        2: (0.8, 7.8, RMC, 'right'),
+        7: (7, 5.1, MOLC, 'center'),
+        13: (16, 2.25, MOLC, 'center'),
+        19: (23.3, 2.5, '#806600', 'left'),
+        23: (23.3, 4, FINC, 'left'),
+        6: (2.2, -0.35, SUGC, 'center'),
+        12: (6.6, -0.35, SUGC, 'center'),
+    }
+    for number, (x, y, color, align) in full_labels.items():
+        _, name, flow, brix, purity = stream_rows[number]
+        lbl(x, y, f'{name} [{number}]\n{flow:,.0f} lb/hr\n'
+            f'Brix: {brix:.2f}%\nPurity: {purity:.1f}%',
+            fs=12, color=color, ha=align)
+
     lbl(DW / 2, DH - 0.15, 'Three Boiling (Single Magma) — Pan Floor PFD',
         fs=15, bold=True)
+
+    pans = [('A', tb.A_pans), ('B', tb.B_pans), ('Grain', tb.grain_pans), ('C', tb.C_pans)]
+    steam_types = {0: 'Exhaust', 1: 'V1', 2: 'V2', 3: 'V3', 4: 'V4'}
+    wleft, wright, (total_in, total_evap) = _collect_water(tb)
+    steam_by_source = {}
+    for _, pan_unit in pans:
+        source = steam_types.get(pan_unit.steam_type, str(pan_unit.steam_type))
+        steam_by_source[source] = steam_by_source.get(source, 0.0) + pan_unit.steam_flow_lb_hr
+    steam_summary = '; '.join(f'{source}: {flow:,.0f}' for source, flow in steam_by_source.items())
+    lbl(DW / 2, -1.15,
+        f'Fresh water: {total_in:,.0f} lb/hr  |  Evaporated: {total_evap:,.0f} lb/hr\n'
+        f'Pan heating steam (lb/hr) — {steam_summary}', fs=10, color=GRAY)
 
     # ══ Stream table ══════════════════════════════════════════════════════
     if not include_table:
         if save_path:
-            fig.savefig(save_path, dpi=170, bbox_inches='tight')
+            fig.savefig(save_path, dpi=export_dpi, bbox_inches='tight')
         if show:
             plt.show()
         return fig
 
     def style(tab, name_col):
         tab.auto_set_font_size(False)
-        tab.set_fontsize(8.5)
+        tab.set_fontsize(12)
         for (r, c), cell in tab.get_celld().items():
             cell.set_edgecolor('#bfbfbf')
             if r == 0:
@@ -380,7 +417,6 @@ def plot_three_boiling(tb, show: bool = True, save_path: str = None,
         style(tab, name_col=1)
         tab.auto_set_column_width([0, 1, 2, 3, 4])
 
-    wleft, wright, (total_in, total_evap) = _collect_water(tb)
     axt.text(0.5, 0.385, 'STREAMS NOT SHOWN — WATER', transform=axt.transAxes,
              fontsize=10.5, fontweight='bold', color='#305496', ha='center')
 
@@ -397,8 +433,19 @@ def plot_three_boiling(tb, show: bool = True, save_path: str = None,
              f'        Total water evaporated (all pans) = {total_evap:,.0f} lb/hr',
              transform=axt.transAxes, fontsize=9, color='#1c2833', fontweight='bold')
 
+    steam_cells = [[name, steam_types.get(pan.steam_type, str(pan.steam_type)),
+                    f'{pan.steam_flow_lb_hr:,.0f}'] for name, pan in pans]
+    steam_cells.append(['TOTAL', '', f'{sum(pan.steam_flow_lb_hr for _, pan in pans):,.0f}'])
+    axs.text(0.5, 0.96, 'PAN HEATING STEAM', transform=axs.transAxes,
+             fontsize=12, fontweight='bold', color='#305496', ha='center')
+    tab = axs.table(cellText=steam_cells, colLabels=['Pan', 'Steam Type', 'Flow (lb/hr)'],
+                    cellLoc='right', bbox=[0.25, 0.04, 0.50, 0.82])
+    style(tab, name_col=0)
+    tab.auto_set_column_width([0, 1, 2])
+
     if save_path:
-        fig.savefig(save_path, dpi=170, bbox_inches='tight')
+        fig.savefig(save_path, dpi=export_dpi, bbox_inches='tight')
     if show:
         plt.show()
     return fig
+

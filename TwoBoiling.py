@@ -331,11 +331,18 @@ class TwoBoiling:
                         + a_dil_water + c_top_off_dil_water)
         return SugarStream(brix=0, purity=0, flow_lb_per_hr=total_lb_hr)
 
-    def generate_pfd(self, show=True, save_path=None, include_table=True):
-        """Generate a process flow diagram with a stream table. Returns the Figure."""
+    def generate_pfd(self, show=True, save_path=None, include_table=False, *,
+                     display_dpi=100, export_dpi=300):
+        """Return an annotated PFD with a utility summary.
+
+        include_table=True adds full stream/water/steam tables. display_dpi
+        controls the canvas; export_dpi controls raster saves. Use a .pdf or
+        .svg save_path for vector output.
+        """
         from two_boiling_diagram import plot_two_boiling
         return plot_two_boiling(self, show=show, save_path=save_path,
-                                include_table=include_table)
+                                include_table=include_table,
+                                  display_dpi=display_dpi, export_dpi=export_dpi)
 
     # ------------------------------------------------------------------
     # Display
@@ -902,3 +909,4 @@ if __name__ == "__main__":
     pan_floor.to_excel(wb)
     wb.save("two_boiling.xlsx")
     print("\nSaved two_boiling.xlsx") 
+

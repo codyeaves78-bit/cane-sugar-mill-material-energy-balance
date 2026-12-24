@@ -319,11 +319,18 @@ class FourBoilingDoubleMagma:
         self._b_remelt        = b_remelt
         self._c_remelt        = c_remelt
 
-    def generate_pfd(self, show=True, save_path=None, include_table=False):
-        """Generate a process flow diagram with a stream table. Returns the Figure."""
+    def generate_pfd(self, show=True, save_path=None, include_table=False, *,
+                     display_dpi=100, export_dpi=300):
+        """Return an annotated PFD with a utility summary.
+
+        include_table=True adds full stream/water/steam tables. display_dpi
+        controls the canvas; export_dpi controls raster saves. Use a .pdf or
+        .svg save_path for vector output.
+        """
         from four_boiling_diagram import plot_four_boiling
         return plot_four_boiling(self, show=show, save_path=save_path,
-                                 include_table=include_table)
+                                 include_table=include_table,
+                                  display_dpi=display_dpi, export_dpi=export_dpi)
 
     def to_excel(self, workbook):
         """Write the full floor balance to its own styled sheet: the PFD
@@ -1033,3 +1040,4 @@ if __name__ == "__main__":
     pan_floor.to_excel(wb)
     wb.save("four_boiling.xlsx")
     print("\nSaved four_boiling.xlsx")
+
