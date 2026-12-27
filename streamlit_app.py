@@ -8,6 +8,8 @@
 import io
 import inspect
 import base64
+import subprocess
+from pathlib import Path
 
 import time
 from datetime import datetime
@@ -35,17 +37,23 @@ from FourBoilingDoubleMagma import FourBoilingDoubleMagma
 from TwoBoiling import TwoBoiling
 from ThreeBoiling import ThreeBoiling
 from pan_floor_streamlit_table import (
-    DISPLAY_COLUMNS as PAN_FLOOR_DISPLAY_COLUMNS,
-    simplify_output_rows,
     three_boiling_rows, four_boiling_rows, two_boiling_rows,
-    three_boiling_single_magma_rows, steam_consumption_table,
-    massecuite_summary_table,
+    three_boiling_single_magma_rows, simplify_output_rows, station_detail_tables,
+    station_operating_summary_table,
+    steam_consumption_table, massecuite_summary_table,
 )
+from sugar_stream_properties import specific_gravity
+from table_display import dataframe as display_dataframe, table as display_table
+from four_boiling_diagram import _collect_streams as four_boiling_pfd_streams
+from three_boiling_diagram import _collect_streams as three_boiling_pfd_streams
+from three_boiling_single_magma_diagram import _collect_streams as three_boiling_single_magma_pfd_streams
+from two_boiling_diagram import _collect_streams as two_boiling_pfd_streams
 from PreEvaporator import PreEvaporator
 from EvaporatorSet import sets_to_excel
 from multi_effect_solver_scipy import solve_evaporator_sets_scipy
 from multi_effect_solver_vers_2 import solve_evaporator_sets
 from evaporator_streamlit_tables import (
+    evaporation_station_summary_table,
     pre_evaporator_streams_table, pre_evaporator_performance_table,
     evap_set_summary_table, evap_set_summary_metrics_table,
     evap_set_effect_flows_table, evap_set_effect_conditions_table,
@@ -72,7 +80,21 @@ st.set_page_config(page_title="Factory Balance Trial", layout="wide")
 st.title("Cane Sugar Factory Material & Energy Balance")
 st.caption("Trial Streamlit walkthrough: Mill Floor → Clarification → Juice Heating → "
            "Pan Floor → Evaporation → Steam & Exhaust Summary.")
-st.caption("Version 1.0 - last update 10/19/2026")
+try:
+    commit_date = subprocess.run(
+        ["git", "log", "-1", "--format=%cs"],
+        cwd=Path(__file__).resolve().parent,
+        capture_output=True, text=True, check=True, timeout=3,
+    ).stdout.strip()
+    commit_count = int(subprocess.run(
+        ["git", "rev-list", "--count", "HEAD"],
+        cwd=Path(__file__).resolve().parent,
+        capture_output=True, text=True, check=True, timeout=3,
+    ).stdout.strip())
+    last_update = datetime.fromisoformat(commit_date).strftime("%m/%d/%Y")
+    st.caption(f"Version 1.{commit_count:03d} - last update {last_update}")
+except (OSError, subprocess.SubprocessError, ValueError):
+    st.caption("Version 1.0")
 st.caption("Creator: Cody Eaves")
 
 # ============================================================================
@@ -111,7 +133,7 @@ def _embedded_pfd_image(png_bytes):
     encoded = base64.b64encode(png_bytes).decode("ascii")
     st.html(
         f'<img src="data:image/png;base64,{encoded}" alt="Process flow diagram" '
-        'style="display:block;width:100%;height:auto">'
+        'style="display:block;max-width:100%;max-height:80vh;width:auto;height:auto;object-fit:contain">'
     )
 
 
@@ -137,10 +159,7 @@ def _pfd_button(label, state_key, fig_fn, available, unavailable_msg,
     if PFD_CACHE.get(f"{state_key}_error"):
         st.error(f"Failed to generate PFD: {PFD_CACHE[f'{state_key}_error']}")
     elif PFD_CACHE.get(f"{state_key}_png") is not None:
-        if embedded:
-            _embedded_pfd_image(PFD_CACHE[f"{state_key}_png"])
-        else:
-            st.image(PFD_CACHE[f"{state_key}_png"], width="stretch")
+        _embedded_pfd_image(PFD_CACHE[f"{state_key}_png"])
     st.divider()
 
 
@@ -185,59 +204,15 @@ def parse_floats(s):
     return [float(v) for v in str(s).replace(";", ",").split(",") if v.strip() != ""]
 
 
-def vapor_dist_editor(grade, demand, consumers, key, default_pcts=None):
-    """Render a '% of V{grade} demand' distribution editor across the given
-    consumer names (evaporator sets, plus 'Pre-Evaporator' for grade 1).
-    Returns (share_fn, dataframe) — share_fn(consumer_name) -> lb/hr.
-
-    An evaporator set can only supply V{grade} if it has at least `grade`
-    effects (effect k's own vapor feeds header V{k}; the last effect never
-    bleeds, its vapor goes to the condenser) — see EvaporatorSet.build_effects.
-    """
-    col = f"% of V{grade} demand"
-    st.markdown(f"**V{grade} Vapor Bleed Distribution** — total V{grade} demand "
-                f"(heaters + pans): {demand:,.0f} lb/hr")
-    if demand <= 0:
-        st.caption(f"No V{grade} demand from heaters or pans.")
-        return (lambda cname: 0.0), pd.DataFrame(columns=["Consumer", col])
-    if not consumers:
-        st.warning(f"V{grade} demand of {demand:,.0f} lb/hr exists but nothing can supply it — "
-                    + ("activate the Pre-Evaporator or " if grade == 1 else "")
-                    + f"add/edit an evaporator set with at least {grade} effect(s).")
-        return (lambda cname: 0.0), pd.DataFrame(columns=["Consumer", col])
-
-    default_pcts = default_pcts or {}
-    pcts = [default_pcts.get(c, 0.0) for c in consumers]
-    if sum(pcts) <= 0:
-        pcts = [100.0 / len(consumers)] * len(consumers)
-    df = st.data_editor(
-        pd.DataFrame({"Consumer": consumers, col: pcts}),
-        hide_index=True, use_container_width=True, num_rows="fixed", key=key,
-        disabled=["Consumer"],
-    )
-    pct_sum = df[col].sum()
-    if pct_sum <= 0:
-        st.warning(f"V{grade} distribution percentages sum to 0 — no V{grade} will be bled off.")
-    elif abs(pct_sum - 100) > 0.01:
-        st.caption(f"Percentages sum to {pct_sum:.1f}%, not 100% — normalizing proportionally.")
-
-    def share(cname):
-        s = df[col].sum()
-        if s <= 0:
-            return 0.0
-        row = df[df["Consumer"] == cname]
-        if row.empty:
-            return 0.0
-        return float(row[col].iloc[0]) / s * demand
-
-    return share, df
-
-
 def pan_editor(key, defaults):
     df = pd.DataFrame(defaults)
     edited = st.data_editor(
-        df, hide_index=True, use_container_width=True, num_rows="fixed", key=key,
-        column_config={"Steam Type": st.column_config.SelectboxColumn(options=STEAM_TYPES)},
+        df, hide_index=True, width="stretch", num_rows="fixed", key=key,
+        column_config={
+            "Steam Type": st.column_config.SelectboxColumn(options=STEAM_TYPES),
+            "Masse Brix": st.column_config.NumberColumn(format="%.2f"),
+            "Mother Liquor Purity": st.column_config.NumberColumn(format="%.2f"),
+        },
     )
     pans = {}
     for _, row in edited.iterrows():
@@ -259,7 +234,14 @@ def pan_editor(key, defaults):
 
 def cen_editor(key, defaults):
     df = pd.DataFrame(defaults)
-    edited = st.data_editor(df, hide_index=True, use_container_width=True, num_rows="fixed", key=key)
+    edited = st.data_editor(
+        df, hide_index=True, width="stretch", num_rows="fixed", key=key,
+        column_config={
+            "Molasses Brix Out": st.column_config.NumberColumn(format="%.2f"),
+            "Purity Rise": st.column_config.NumberColumn(format="%.2f"),
+            "Sugar Purity": st.column_config.NumberColumn(format="%.2f"),
+        },
+    )
     cens = {}
     for _, row in edited.iterrows():
         cens[row["Grade"]] = Centrifugal(
@@ -313,11 +295,11 @@ def bagasse_report_table(bagasse_from_mills_lb_hr, bagasse_burned_lb_hr, bulk_de
 # SIDEBAR — MILL FLOOR + CLARIFICATION
 # ============================================================================
 with st.sidebar:
-    solve_clicked = st.button("🔄 Solve Entire Plant", type="primary", use_container_width=True)    
+    solve_clicked = st.button("🔄 Solve Entire Plant", type="primary", width="stretch")
     st.header("Mill Floor Inputs")
     st.subheader("Cane & Mills")
     cane_tpd = st.number_input("Cane throughput (TPD)", value=19000.0, step=100.0)
-    cane_pol_pct = st.number_input("Cane pol (%)", value=13.5, step=0.1)
+    cane_pol_pct = st.number_input("Cane pol (%)", value=13.5, step=0.1, format="%.2f")
     cane_fiber_pct = st.number_input("Cane fiber (%)", value=14.0, step=0.1)
     number_of_mills = st.number_input("Number of mills", value=5, min_value=2, max_value=8, step=1)
     mill_1_fiber_rise_load_fraction = st.number_input(
@@ -325,21 +307,21 @@ with st.sidebar:
     )
 
     st.subheader("Imbibition & Juice")
-    imbibition_pct_on_cane = st.number_input("Imbibition (% on cane)", value=30.0, step=0.5)
+    imbibition_pct_on_cane = st.number_input("Imbibition (% on cane)", value=30.0, step=0.5, format="%.2f")
     juice_temp_F = st.number_input("Juice temperature (°F)", value=90.0, step=1.0)
-    mix_juice_purity = st.number_input("Mixed juice purity (%)", value=88.0, step=0.1)
+    mix_juice_purity = st.number_input("Mixed juice purity (%)", value=88.0, step=0.1, format="%.2f")
 
     st.subheader("Bagasse")
-    bagasse_pol_pct = st.number_input("Bagasse pol (%)", value=2.1, step=0.1)
-    last_roll_purity = st.number_input("Last roll juice purity (%)", value=72.0, step=0.5)
+    bagasse_pol_pct = st.number_input("Bagasse pol (%)", value=2.1, step=0.1, format="%.2f")
+    last_roll_purity = st.number_input("Last roll juice purity (%)", value=72.0, step=0.5, format="%.2f")
     bagasse_moisture_pct = st.number_input("Bagasse moisture (%)", value=49.5, step=0.5)
     bagasse_ash_pct = st.number_input("Bagasse ash (%)", value=5.0, step=0.5)
 
     st.header("Clarification Inputs")
-    filter_wash_water_pct_on_cane = st.number_input("Filter wash water (% on cane)", value=5.0, step=0.5)
-    filter_cake_pct_on_cane = st.number_input("Filter cake (% on cane)", value=5.0, step=0.5)
-    filter_cake_pol_pct = st.number_input("Filter cake pol (%)", value=2.4, step=0.1)
-    clarified_juice_purity = st.number_input("Clarified juice purity (%)", value=88.5, step=0.1)
+    filter_wash_water_pct_on_cane = st.number_input("Filter wash water (% on cane)", value=5.0, step=0.5, format="%.2f")
+    filter_cake_pct_on_cane = st.number_input("Filter cake (% on cane)", value=5.0, step=0.5, format="%.2f")
+    filter_cake_pol_pct = st.number_input("Filter cake pol (%)", value=2.4, step=0.1, format="%.2f")
+    clarified_juice_purity = st.number_input("Clarified juice purity (%)", value=88.5, step=0.1, format="%.2f")
     limed_juice_cold_temp_f = st.number_input("Limed juice cold temp (°F)", value=95.0, step=1.0)
     limed_juice_hot_temp_f = st.number_input("Limed juice hot temp (°F)", value=220.0, step=1.0)
     clarified_juice_temp_f = st.number_input("Clarified juice temp (°F)", value=205.0, step=1.0)
@@ -349,26 +331,14 @@ with st.sidebar:
     polymer_lb_per_ton_cane = st.number_input(
         "Polymer dose (lb/ton cane)", value=0.045, step=0.005, format="%.3f"
     )
-    clarifier_underflow_pct_cane = st.number_input("Clarifier underflow (% on cane)", value=20.0, step=0.5)
+    clarifier_underflow_pct_cane = st.number_input("Clarifier underflow (% on cane)", value=20.0, step=0.5, format="%.2f")
 
     
-st.divider()
-psia_col, psig_col = st.columns([1, 3])
-with psia_col:
-    fabrication_exhaust_reference_psia = st.number_input(
-        "Fabrication exhaust pressure (psia)", value=30.0, step=1.0,
-        help="Reference conversion only; this does not change any station input.",
-    )
-with psig_col:
-    st.caption("psig equivalent")
-    st.markdown(
-        f"<div style='font-size:1.1rem; padding-top:0.25rem;'>{fabrication_exhaust_reference_psia - 14.696:.2f}</div>",
-        unsafe_allow_html=True,
-    )
-
-
 if solve_clicked:
     st.session_state.solve_gen += 1
+    for stage in ("heat", "pan", "evap", "steam", "turb", "cool", "cond"):
+        SOLVED[f"{stage}_ok"] = False
+    st.session_state.pop("workbook_bytes", None)
 st.caption(
     "Every input on every tab is always live and editable, but nothing recomputes until you "
     "click **Solve Entire Plant** — edit whatever you need across as many tabs as you like, "
@@ -462,8 +432,8 @@ def render_tab_mill():
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Mill extraction", f"{mills.mill_extraction_pct:.2f}%")
     c2.metric("Mixed juice flow", f"{mj.flow_lb_per_hr:,.0f} lb/hr")
-    c3.metric("Mixed juice brix / purity", f"{mj.brix:.2f}% / {mj.purity:.1f}%")
-    c4.metric("Bagasse flow", f"{bag.flowrate_lb_hr / 2000 * 24:,.0f} TPD")
+    c3.metric("Mixed juice brix / purity", f"{mj.brix:.2f}% / {mj.purity:.2f}%")
+    c4.metric("Bagasse flow", f"{bag.flowrate_lb_hr / 2000 * 24:,.2f} TPD")
 
     st.subheader("Stream Table (TPH)")
     rows, in_tot, out_tot = mills._stream_table_rows()
@@ -474,16 +444,16 @@ def render_tab_mill():
         [["Total In", "", *in_tot], ["Total Out", "", *out_tot], ["Difference", "", *diff]],
         columns=cols,
     )
-    st.dataframe(pd.concat([df, totals_df], ignore_index=True), use_container_width=True, hide_index=True)
+    display_dataframe(pd.concat([df, totals_df], ignore_index=True), width="stretch", hide_index=True)
 
     st.subheader("Per-Mill Maceration Balance (TPD)")
     mb_df = pd.DataFrame(mills.mill_balances)
-    st.dataframe(mb_df, use_container_width=True, hide_index=True)
+    display_dataframe(mb_df, width="stretch", hide_index=True)
 
     st.subheader("Balance Check")
     bal = mills.balance_check
     bal_df = pd.DataFrame(bal).T.reset_index().rename(columns={"index": "Quantity"})
-    st.dataframe(bal_df, use_container_width=True, hide_index=True)
+    display_dataframe(bal_df, width="stretch", hide_index=True)
 
 
 @st.fragment
@@ -503,21 +473,15 @@ with tab_mill:
 def render_tab_clar():
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Clarified juice flow", f"{cj.flow_lb_per_hr:,.0f} lb/hr")
-    c2.metric("Clarified juice brix / purity", f"{cj.brix:.2f}% / {cj.purity:.1f}%")
+    c2.metric("Clarified juice brix / purity", f"{cj.brix:.2f}% / {cj.purity:.2f}%")
     c3.metric("Flash vapor", f"{clar.flash_vapor_pct:.3f}%")
     c4.metric("Filter cake pol loss", f"{clar.filter_cake_pol_lb_per_day:,.0f} lb/day")
 
     st.subheader("Stream Table (tags match the diagram)")
     stream_cols = ["#", "Stream", "Dir", "lb/hr", "GPM", "Brix lb/hr", "Pol lb/hr",
                    "Brix %", "Pol %", "Purity %", "% on Cane", "°F"]
-    st.dataframe(pd.DataFrame(_collect_streams(clar), columns=stream_cols),
-                 use_container_width=True, hide_index=True)
-
-    st.subheader("Balance Check")
-    bal = clar.balance_check
-    bal_df = pd.DataFrame(bal).T.reset_index().rename(columns={"index": "Quantity"})
-    st.dataframe(bal_df, use_container_width=True, hide_index=True)
-
+    display_dataframe(pd.DataFrame(_collect_streams(clar), columns=stream_cols),
+                 width="stretch", hide_index=True)
 
 @st.fragment
 def render_clar_pfd():
@@ -527,9 +491,20 @@ def render_clar_pfd():
                 clar is not None, "Click Solve Entire Plant above first.")
 
 
+@st.fragment
+def render_clar_balance():
+    clar = SOLVED.get("clar")
+    if clar is None:
+        return
+    st.subheader("Balance Check")
+    bal_df = pd.DataFrame(clar.balance_check).T.reset_index().rename(columns={"index": "Quantity"})
+    display_dataframe(bal_df, width="stretch", hide_index=True)
+
+
 with tab_clar:
     render_tab_clar()
     render_clar_pfd()
+    render_clar_balance()
 # ============================================================================
 # JUICE HEATING TAB
 # ============================================================================
@@ -543,11 +518,11 @@ def heater_perf_row(h):
         "Steam Pressure (psia)": f"{h.hot_stream.P:,.2f}",
         "Steam Temp (°F)": f"{h.hot_stream.T:,.2f}",
         "Steam hfg (BTU/lb)": f"{h.hot_stream.h_fg:,.2f}",
-        "Steam Flow (lb/hr)": f"{h.steam_required_lb_per_hr:,.2f}",
+        "Steam Flow (lb/hr)": f"{h.steam_required_lb_per_hr:,.0f}",
         "U (Btu/hr·ft²·°F)": f"{h.U:,.2f}",
-        "Area Installed (ft²)": f"{h.installed_area_ft2:,.2f}",
-        "Area Required (ft²)": f"{h.required_area_ft2:,.2f}",
-        "Juice Flow In (lb/hr)": f"{h.cold_stream.flow_lb_per_hr:,.2f}",
+        "Area Installed (ft²)": f"{h.installed_area_ft2:,.0f}",
+        "Area Required (ft²)": f"{h.required_area_ft2:,.0f}",
+        "Juice Flow In (lb/hr)": f"{h.cold_stream.flow_lb_per_hr:,.0f}",
         "Juice Temp In (°F)": f"{h.cold_stream.temp_deg_F:,.2f}",
         "Juice Temp Out (°F)": f"{h.juice_out_temp_degF:,.2f}",
         "Juice cp (Btu/lb·°F)": f"{h.cold_stream.cp_btu_per_lb_deg_F:,.2f}",
@@ -728,7 +703,7 @@ def render_tab_heat():
         heater_perf_df = pd.DataFrame(
             [heater_perf_row(h) for h in juice_heaters.heaters]
         ).set_index("Heater").T
-        st.dataframe(heater_perf_df, use_container_width=True, height="content")
+        display_dataframe(heater_perf_df, width="stretch", height="content")
 
         st.markdown(
             """<style>
@@ -750,17 +725,17 @@ def render_tab_heat():
         clar_juice_perf_df = pd.DataFrame(
             [heater_perf_row(clar_juice_heater)]
         ).set_index("Heater").T
-        st.dataframe(clar_juice_perf_df, use_container_width=True, height="content")
+        display_dataframe(clar_juice_perf_df, width="stretch", height="content")
 
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Flow out", f"{clar_juice_heater.juice_out.flow_lb_per_hr:,.0f} lb/hr")
-        c2.metric("Temp in", f"{clar_juice_heater.cold_stream.temp_deg_F:.1f} °F")
-        c3.metric("Temp out", f"{cj_display.temp_deg_F:.1f} °F")
+        c2.metric("Temp in", f"{clar_juice_heater.cold_stream.temp_deg_F:,.0f} °F")
+        c3.metric("Temp out", f"{cj_display.temp_deg_F:,.0f} °F")
         c4.metric(f"Steam required ({SOLVED.get('cjh_steam_type', cjh_steam_type)})",
                   f"{clar_juice_heater.steam_required_lb_per_hr:,.0f} lb/hr")
 
-       # st.pyplot(SOLVED["heaters_pfd"], use_container_width=True)
-        # st.pyplot(SOLVED["cjh_pfd"], use_container_width=True)
+       # st.pyplot(SOLVED["heaters_pfd"], width="stretch")
+        # st.pyplot(SOLVED["cjh_pfd"], width="stretch")
     elif SOLVED.get("heat_error"):
         st.error(f"Juice heating failed to solve: {SOLVED['heat_error']}")
     else:
@@ -803,40 +778,38 @@ def render_tab_pan():
     is_3b = scheme.startswith("3B")
     is_2b = scheme.startswith("2B")
     scheme_key = "FBDM" if is_fbdm else ("TBDM" if is_tbdm else ("3B" if is_3b else "2B"))
-
+    st.markdown("**Global pan floor settings**")
     cj = resolve_cj()
     pc1, pc2, ad1, ad2, ad3, ad4, ad5, ad6, dil1, dil2 = st.columns(10)
-    syrup_brix = pc1.number_input("Syrup brix", value=65.0, step=0.5, key="syrup_brix")
+    syrup_brix = pc1.number_input("Syrup brix", value=65.0, step=0.5, format="%.2f", key="syrup_brix")
     syrup_temp = pc2.number_input("Syrup Temp deg F", value=144.0, step=1.0, key="syrup_temp")
     syrup_lb_hr = cj.flow_lb_per_hr * cj.brix / syrup_brix
     syrup = SugarStream.copy(cj)
     syrup.flow_lb_per_hr = syrup_lb_hr
     syrup.temp_deg_F = syrup_temp # deg F
     syrup.brix = syrup_brix
-    st.caption(f"Syrup feed: {syrup_lb_hr:,.0f} lb/hr @ {syrup_brix:.1f} Bx "
+    st.caption(f"Syrup feed: {syrup_lb_hr:,.0f} lb/hr @ {syrup_brix:.2f} Bx "
                f"(from clarified juice @ {cj.brix:.2f} Bx)")
-
-    st.markdown("**Global pan floor settings**")
 
     pf_injection_water_temp_F = ad1.number_input("Inj water temp (°F)", value=90.0, step=1.0,
                                                   key="pf_inj_water")
     pf_condenser_leg_temp_drop_F = ad2.number_input("Condenser leg ΔT (°F)", value=5.0, step=0.5,
                                                      key="pf_cond_leg")
-    pf_c_magma_brix = ad3.number_input("C magma brix", value=92.0, step=0.5, key="pf_c_magma_brix")
-    pf_c_remelt_brix = ad4.number_input("C remelt brix", value=58.0, step=0.5, key="pf_c_remelt_brix")
+    pf_c_magma_brix = ad3.number_input("C magma brix", value=92.0, step=0.5, format="%.2f", key="pf_c_magma_brix")
+    pf_c_remelt_brix = ad4.number_input("C remelt brix", value=58.0, step=0.5, format="%.2f", key="pf_c_remelt_brix")
     if not is_2b and not is_3b:
-        pf_b_magma_brix = ad5.number_input("B magma brix", value=92.0, step=0.5, key="pf_b_magma_brix")
-        pf_b_remelt_brix = ad6.number_input("B remelt brix", value=58.0, step=0.5, key="pf_b_remelt_brix")
+        pf_b_magma_brix = ad5.number_input("B magma brix", value=92.0, step=0.5, format="%.2f", key="pf_b_magma_brix")
+        pf_b_remelt_brix = ad6.number_input("B remelt brix", value=58.0, step=0.5, format="%.2f", key="pf_b_remelt_brix")
     else:
         pf_b_magma_brix = pf_b_remelt_brix = None
 
 
     pf_a_mol_dilution_brix = dil1.number_input(
-        "A mol dilution brix", value=77.0, step=0.5, key="pf_a_mol_dilution_brix"
+        "A mol dilution brix", value=77.0, step=0.5, format="%.2f", key="pf_a_mol_dilution_brix"
     )
     if not is_2b:
         pf_b_mol_dilution_brix = dil2.number_input(
-            "B mol dilution brix", value=77.0, step=0.5, key="pf_b_mol_dilution_brix"
+            "B mol dilution brix", value=77.0, step=0.5, format="%.2f", key="pf_b_mol_dilution_brix"
         )
     else:
         pf_b_mol_dilution_brix = None
@@ -919,7 +892,7 @@ def render_tab_pan():
     st.markdown("**C Crystallizer / Reheater** (low-grade cooling train)")
     cc1, cc2, cc3 = st.columns(3)
     cryst_temp_out = cc1.number_input("Crystallizer masse out (°F)", value=120.0, step=1.0)
-    cryst_ml_purity_out = cc2.number_input("Crystallizer Mother Liquor Purity out (%)", value=38.0, step=0.5)
+    cryst_ml_purity_out = cc2.number_input("Crystallizer Mother Liquor Purity out (%)", value=38.0, step=0.5, format="%.2f")
     reheat_temp_out = cc3.number_input("Reheater masse out (°F)", value=140.0, step=1.0)
     st.caption("Cooling water fixed 85→105°F, reheat water fixed 150→135°F.")
 
@@ -1061,7 +1034,7 @@ def render_tab_pan():
                     a_mol_dilution_brix=pf_a_mol_dilution_brix,
                     injection_water_temp_F=pf_injection_water_temp_F,
                     condenser_leg_temp_drop_F=pf_condenser_leg_temp_drop_F,
-                    iterations=PAN_SOLVER_ITERATIONS,
+                    iterations=100,  # closes the Two Boiling recycle mass balance
                 )
            # pan_fig = pan_floor.generate_pfd(show=False)
            # plt.close(pan_fig)
@@ -1111,56 +1084,114 @@ def render_tab_pan():
                       delta_color="off", delta_arrow="off")
 
         st.markdown("**Massecuite Summary**")
-        st.dataframe(massecuite_summary_table(pan_floor, mills.cane_tpd),
-                     use_container_width=True, height="content")
+        display_dataframe(massecuite_summary_table(pan_floor, mills.cane_tpd),
+                     width="stretch", height="content")
 
         st.markdown("**Steam Consumption Table**")
-        st.dataframe(steam_consumption_table(pan_floor), use_container_width=True, height="content")
+        display_dataframe(steam_consumption_table(pan_floor), width="stretch", height="content")
+
+        if is_fbdm:
+            pfd_streams = four_boiling_pfd_streams(pan_floor)
+            detailed_rows = four_boiling_rows(pan_floor)
+        elif is_tbdm:
+            pfd_streams = three_boiling_pfd_streams(pan_floor)
+            detailed_rows = three_boiling_rows(pan_floor)
+        elif is_3b:
+            pfd_streams = three_boiling_single_magma_pfd_streams(pan_floor)
+            detailed_rows = three_boiling_single_magma_rows(pan_floor)
+        else:
+            pfd_streams = two_boiling_pfd_streams(pan_floor)
+            detailed_rows = two_boiling_rows(pan_floor)
+        st.markdown("**Pan - Centrifugal Station Details**")
+        for station, equipment_tables in station_detail_tables(detailed_rows).items():
+            with st.expander(f"{station} Station Detail"):
+                for index, (equipment, direction_tables) in enumerate(equipment_tables.items()):
+                    if index:
+                        st.divider()
+                    st.markdown(
+                        f'<div style="font-size:1.15rem;font-weight:650;margin-top:0.5rem">{equipment}</div>',
+                        unsafe_allow_html=True,
+                    )
+                    for direction, detail_table in direction_tables.items():
+                        st.markdown(direction)
+                        display_dataframe(detail_table, hide_index=True,
+                                     width="stretch", height="content")
+                        if equipment == "Pans" and direction == "Leaving":
+                            st.markdown("**Pan Operating Conditions and Utilities**")
+                            display_dataframe(station_operating_summary_table(pan_floor, station),
+                                         hide_index=True, width="stretch", height="content")
+
+        _pfd_button("Pan Floor", "pan_floor",
+                    lambda: pan_floor.generate_pfd(show=False, include_table=False),
+                    True, "")
 
         st.markdown("**Pan Floor Output Table**")
-        if is_fbdm:
-            pan_floor_rows = four_boiling_rows(pan_floor)
-        elif is_tbdm:
-            pan_floor_rows = three_boiling_rows(pan_floor)
-        elif is_3b:
-            pan_floor_rows = three_boiling_single_magma_rows(pan_floor)
-        else:
-            pan_floor_rows = two_boiling_rows(pan_floor)
-        pan_floor_rows = simplify_output_rows(pan_floor_rows)
-        pan_floor_df = pd.DataFrame(pan_floor_rows, columns=PAN_FLOOR_DISPLAY_COLUMNS)
+        pan_floor_df = pd.DataFrame(
+            sorted(pfd_streams, key=lambda stream: stream[0]),
+            columns=["#", "Stream", "Flow lb/hr", "Brix %", "Purity"],
+        )
+        pan_floor_df["Pol %"] = pan_floor_df["Brix %"] * pan_floor_df["Purity"] / 100
+        massecuite_rows = [row for row in detailed_rows if "Massecuite" in row["Stream"]]
+        def stream_specific_gravity(row):
+            if "Massecuite" in row["Stream"]:
+                matches = [detail for detail in massecuite_rows if detail["Stream"] == row["Stream"]]
+                if matches:
+                    match = min(matches, key=lambda detail: abs(detail["Flow lb/hr"] - row["Flow lb/hr"]))
+                    return match["Specific Gravity"]
+            return specific_gravity(row["Brix %"]) if row["Brix %"] > 0 else 1.0
+        pan_floor_df["Specific Gravity"] = pan_floor_df.apply(stream_specific_gravity, axis=1)
+        # The detailed balance also contains water, vapor, and intermediate
+        # streams that have no numbered tag on the PFD.
+        shown_values = [
+            (row["Flow lb/hr"], row["Brix %"], row["Purity"])
+            for _, row in pan_floor_df.iterrows()
+        ]
+        def is_shown(detail):
+            if detail["Purity"] is None:
+                return False
+            for flow, brix, purity in shown_values:
+                if (abs(detail["Flow lb/hr"] - flow) < 0.01
+                        and abs(detail["Brix %"] - brix) < 0.01
+                        and abs(detail["Purity"] - purity) < 0.01):
+                    return True
+            return False
+        extra_rows = []
+        for detail in simplify_output_rows(detailed_rows):
+            if not is_shown(detail):
+                extra_rows.append({
+                    "#": "Stream not shown in PFD",
+                    "Stream": detail["Stream"],
+                    "Flow lb/hr": detail["Flow lb/hr"],
+                    "Brix %": detail["Brix %"],
+                    "Pol %": detail["Pol %"],
+                    "Purity": detail["Purity"],
+                    "Specific Gravity": detail["Specific Gravity"],
+                })
+        pan_floor_df["#"] = pan_floor_df["#"].astype(str)
+        pan_floor_df = pd.concat([pan_floor_df, pd.DataFrame(extra_rows)], ignore_index=True)
+        pan_floor_df = pan_floor_df[["#", "Stream", "Flow lb/hr", "Brix %", "Pol %", "Purity", "Specific Gravity"]]
 
-        st.dataframe(
+        display_dataframe(
             pan_floor_df,
             column_config={
-                col: st.column_config.NumberColumn(format="%,.2f")
-                for col in [
-                    "Flow lb/hr", "Pol %", "Brix %", "Purity", "Pol lb/hr", "Brix lb/hr",
-                    "Specific Gravity", "Temperature",
-                    "Crystal Content (Massecuite Only)",
-                    "Predicted ML Purity (Birkett, Massecuite Only)",
-                ]
+                "Flow lb/hr": st.column_config.NumberColumn(format="%,.0f"),
+                **{
+                    col: st.column_config.NumberColumn(format="%,.2f")
+                    for col in ["Brix %", "Pol %", "Purity", "Specific Gravity"]
+                },
             },
-            use_container_width=True, hide_index=True, height="content",
+            width="stretch", hide_index=True, height="content",
         )
 
-       # st.pyplot(SOLVED["pan_pfd"], use_container_width=True)
+       # st.pyplot(SOLVED["pan_pfd"], width="stretch")
     elif SOLVED.get("pan_error"):
         st.error(f"Pan floor failed to solve: {SOLVED['pan_error']}")
     else:
         st.info("Click **Solve Entire Plant** above to compute the pan floor balance.")
 
 
-@st.fragment
-def render_pan_pfd():
-    pan_floor = SOLVED.get("pan_floor")
-    _pfd_button("Pan Floor", "pan_floor",
-                lambda: pan_floor.generate_pfd(show=False, include_table=True),
-                pan_floor is not None, "Click Solve Entire Plant above first.")
-
-
 with tab_pan:
     render_tab_pan()
-    render_pan_pfd()
 # ============================================================================
 # EVAPORATION TAB — Pre + N sets, each independently on/off
 # ============================================================================
@@ -1184,7 +1215,7 @@ def render_tab_evap():
         pe1, pe2, pe3, pe4, pe5 = st.columns(5)
         pre_active = pe1.checkbox("Pre-Evaporator active", value=True)
         pre_pressure_psia = pe2.number_input(
-            "Pre steam pressure (psia)", value=28.7, step=1.0, disabled=not pre_active
+            "Pre steam pressure (psia)", value=28.7, step=0.5, disabled=not pre_active
         )
         pre_area = pe3.number_input("Pre area (ft²)", value=35000.0, step=1000.0, disabled=not pre_active)
         pre_dessin = pe4.number_input("Pre Dessin coefficient", value=18000.0, step=500.0, disabled=not pre_active)
@@ -1196,22 +1227,165 @@ def render_tab_evap():
         set_defaults = pd.DataFrame([
             {"Active": True, "Name": "Set 1 (4-eff 25k ft²)",
              "Effect Areas (ft², comma-sep)": "25000,25000,25000,25000",
-             "Supply Steam (psia)": 29.7, "Last Effect (psia)": 2.4,
+             "Steam Source": "Exhaust", "Supply Steam (psia)": 29.7, "Last Effect (psia)": 2.4,
              "Dessin Coeff": 18000.0, "Liquid Level (ft)": 2.0},
             {"Active": True, "Name": "Set 2 (4-eff 12k ft²)",
              "Effect Areas (ft², comma-sep)": "12000,12000,12000,12000",
-             "Supply Steam (psia)": 29.7, "Last Effect (psia)": 2.4,
+             "Steam Source": "Exhaust", "Supply Steam (psia)": 29.7, "Last Effect (psia)": 2.4,
              "Dessin Coeff": 18000.0, "Liquid Level (ft)": 2.0},
             {"Active": False, "Name": "Set 3 (3-eff 11-9k ft²)",
              "Effect Areas (ft², comma-sep)": "11000,9000,9000",
-             "Supply Steam (psia)": 20.0, "Last Effect (psia)": 2.4,
+             "Steam Source": "Exhaust", "Supply Steam (psia)": 20.0, "Last Effect (psia)": 2.4,
              "Dessin Coeff": 18000.0, "Liquid Level (ft)": 2.0},
         ])
-        sets_df = st.data_editor(
-            set_defaults, hide_index=True, use_container_width=True,
-            num_rows="dynamic", key="evap_set_editor_static",
-            column_config={"Active": st.column_config.CheckboxColumn()},
-        )
+        if not st.session_state.get("evap_set_ids"):
+            initial_rows = set_defaults.to_dict("records")
+            # Carry over edits from the former table when this UI first loads.
+            former_editor = st.session_state.get("evap_set_editor_static", {})
+            if isinstance(former_editor, dict):
+                for index, edits in former_editor.get("edited_rows", {}).items():
+                    if int(index) < len(initial_rows):
+                        initial_rows[int(index)].update(edits)
+                deleted = set(former_editor.get("deleted_rows", []))
+                initial_rows = [
+                    row for index, row in enumerate(initial_rows) if index not in deleted
+                ]
+                initial_rows.extend(former_editor.get("added_rows", []))
+
+            st.session_state.evap_set_ids = []
+            st.session_state.evap_set_next_id = 0
+            for index, row in enumerate(initial_rows):
+                row = {
+                    **set_defaults.iloc[min(index, len(set_defaults) - 1)].to_dict(),
+                    **{field: value for field, value in row.items() if value is not None},
+                }
+                set_id = st.session_state.evap_set_next_id
+                st.session_state.evap_set_next_id += 1
+                st.session_state.evap_set_ids.append(set_id)
+                for field, value in row.items():
+                    st.session_state[f"evap_set_{set_id}_{field}"] = value
+
+        def add_evaporator_set():
+            set_id = st.session_state.evap_set_next_id
+            st.session_state.evap_set_next_id += 1
+            st.session_state.evap_set_ids.append(set_id)
+            new_row = set_defaults.iloc[0].to_dict()
+            new_row["Name"] = f"Set {set_id + 1}"
+            new_row["Active"] = False
+            for field, value in new_row.items():
+                st.session_state[f"evap_set_{set_id}_{field}"] = value
+
+        def remove_evaporator_set(set_id):
+            st.session_state.evap_set_ids.remove(set_id)
+
+        # Keep the Expander rendering branch below for a possible future layout option.
+        layout = "Seven columns"
+        st.button("Add evaporator set", key="evap_add_set", on_click=add_evaporator_set)
+        column_widths = [0.8, 2.2, 2.4, 1.2, 1.2, 1.2, 1.2, 1.2]
+        if layout == "Seven columns":
+            for column, heading in zip(st.columns(column_widths), set_defaults.columns):
+                if heading == "Steam Source":
+                    column.markdown(
+                        '<strong>Steam Source</strong> <span title="Some evaporator sets can use V1, for example '
+                        'St Mary&#39;s Set #3. This makes the set use V1 in the steam '
+                        'balance. Juice still enters the Pre-Evaporator first, then '
+                        'gets distributed to the sets. Vapor bleeds from a V1-fed '
+                        'set are disabled for now." '
+                        'style="display:inline-block;width:1.1em;height:1.1em;'
+                        'line-height:1.05em;text-align:center;border:1px solid '
+                        'currentColor;border-radius:50%;font-size:0.8rem;cursor:help">'
+                        '?</span>',
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    column.markdown(f"**{heading}**")
+
+        set_rows = []
+        for index, set_id in enumerate(st.session_state.evap_set_ids):
+            key_prefix = f"evap_set_{set_id}_"
+            default_row = set_defaults.iloc[min(index, len(set_defaults) - 1)]
+            for field, default_value in default_row.items():
+                widget_key = key_prefix + field
+                if widget_key not in st.session_state or st.session_state[widget_key] is None:
+                    st.session_state[widget_key] = default_value
+            set_name = st.session_state.get(key_prefix + "Name", f"Set {set_id + 1}")
+            is_active = st.session_state.get(key_prefix + "Active", False)
+            section = (
+                st.expander(f"{set_name} ({'online' if is_active else 'offline'})")
+                if layout == "Expanders" else st.container()
+            )
+            with section:
+                if layout == "Seven columns":
+                    (active_col, name_col, areas_col, source_col, steam_col, last_col,
+                     dessin_col, level_col) = st.columns(column_widths)
+                else:
+                    active_col, name_col = st.columns([1, 3])
+                    areas_col = st.container()
+                    source_col, steam_col, last_col, dessin_col, level_col = st.columns(5)
+
+                label_visibility = "collapsed" if layout == "Seven columns" else "visible"
+                active = active_col.checkbox(
+                    "Active", key=key_prefix + "Active",
+                    label_visibility=label_visibility,
+                )
+                name = name_col.text_input(
+                    "Name", key=key_prefix + "Name",
+                    label_visibility=label_visibility,
+                )
+                areas = areas_col.text_input(
+                    "Effect Areas (ft², comma-sep)",
+                    key=key_prefix + "Effect Areas (ft², comma-sep)",
+                    label_visibility=label_visibility,
+                )
+                steam_source = source_col.selectbox(
+                    "Steam Source", ["Exhaust", "V1"], key=key_prefix + "Steam Source",
+                    label_visibility=label_visibility,
+                    help="Some evaporator sets can use V1, for example St Mary's Set #3. "
+                         "The set then uses V1 in the steam balance, but juice still enters "
+                         "the Pre-Evaporator first and is distributed to the sets. "
+                         "Vapor bleeds from a V1-fed set are disabled for now.",
+                )
+                supply_steam = steam_col.number_input(
+                    "Supply Steam (psia)", key=key_prefix + "Supply Steam (psia)",
+                    label_visibility=label_visibility, step=0.5,
+                    help="Set this pressure independently. For a V1-fed set it must be "
+                         "no higher than the pressure of enough available V1 vapor.",
+                )
+                last_effect = last_col.number_input(
+                    "Last Effect (psia)", key=key_prefix + "Last Effect (psia)",
+                    label_visibility=label_visibility,
+                )
+                dessin = dessin_col.number_input(
+                    "Dessin Coeff", key=key_prefix + "Dessin Coeff",
+                    label_visibility=label_visibility,
+                )
+                liquid_level = level_col.number_input(
+                    "Liquid Level (ft)", key=key_prefix + "Liquid Level (ft)",
+                    label_visibility=label_visibility,
+                )
+                if layout == "Seven columns":
+                    active_col.button(
+                        ":material/delete:", key=f"evap_remove_{set_id}",
+                        help=f"Remove {set_name}",
+                        on_click=remove_evaporator_set, args=(set_id,),
+                    )
+                else:
+                    st.button(
+                        "Remove set", key=f"evap_remove_{set_id}",
+                        on_click=remove_evaporator_set, args=(set_id,),
+                    )
+
+            set_rows.append({
+                "Active": active,
+                "Name": name,
+                "Effect Areas (ft², comma-sep)": areas,
+                "Steam Source": steam_source,
+                "Supply Steam (psia)": supply_steam,
+                "Last Effect (psia)": last_effect,
+                "Dessin Coeff": dessin,
+                "Liquid Level (ft)": liquid_level,
+            })
+        sets_df = pd.DataFrame(set_rows, columns=set_defaults.columns)
 
         st.markdown("**Station-wide defaults**")
         d1, d2, d3 = st.columns(3)
@@ -1220,6 +1394,7 @@ def render_tab_evap():
         # Pan Floor is its own fragment now, so its local variables aren't visible here.
         target_brix_out = d1.number_input(
             "Target syrup brix", value=float(st.session_state.get("syrup_brix", 65.0)), step=0.5,
+            format="%.2f",
         )
         evap_injection_water_temp_F = d2.number_input(
             "Injection water temp (°F)",
@@ -1231,52 +1406,155 @@ def render_tab_evap():
             value=float(st.session_state.get("pf_cond_leg", 5.0)), step=0.5,
         )
 
-        active_sets = sets_df[sets_df["Active"]].reset_index(drop=True)
+        active_sets = sets_df[sets_df["Active"] == True].reset_index(drop=True)
 
-        # Effect count per active set — needed up front to know which sets are
-        # even eligible to supply V2/V3/V4 (a set needs >= grade effects).
-        # Lenient here (bad input just drops the set from eligibility); the
-        # real validation with a clear error happens in the solve step below.
-        n_eff_by_name = {}
-        for _, row in active_sets.iterrows():
-            try:
-                n_eff_by_name[row["Name"]] = len(parse_floats(row["Effect Areas (ft², comma-sep)"]))
-            except Exception:
-                n_eff_by_name[row["Name"]] = 0
-
-        v1_consumers = (["Pre-Evaporator"] if pre_active else []) + \
-            [n for n in active_sets["Name"] if n_eff_by_name.get(n, 0) >= 1]
-        v2_consumers = [n for n in active_sets["Name"] if n_eff_by_name.get(n, 0) >= 2]
-        v3_consumers = [n for n in active_sets["Name"] if n_eff_by_name.get(n, 0) >= 3]
-        v4_consumers = [n for n in active_sets["Name"] if n_eff_by_name.get(n, 0) >= 4]
+        # Effect k can bleed V{k} only when another effect follows it; the
+        # last effect's vapor goes to the condenser.
+        effect_counts = {}
+        for set_id, row in zip(st.session_state.evap_set_ids, set_rows):
+            if row["Active"]:
+                try:
+                    effect_counts[set_id] = len(parse_floats(row["Effect Areas (ft², comma-sep)"]))
+                except (TypeError, ValueError):
+                    effect_counts[set_id] = 0
+        v1_set_ids = {
+            set_id for set_id, row in zip(st.session_state.evap_set_ids, set_rows)
+            if row["Active"] and row["Steam Source"] == "V1"
+        }
+        eligible_ids = {
+            grade: [set_id for set_id, count in effect_counts.items()
+                    if count > grade and set_id not in v1_set_ids]
+            for grade in range(1, 5)
+        }
 
         clar_juice_heater_v1_lb_hr = (
             clar_juice_heater.steam_required_lb_per_hr if clar_juice_heater.steam_type == 1 else 0.0
         )
-        v1_demand = juice_heaters.total_V1_steam_lb_hr + pan_floor.total_V1_steam_lb_hr + clar_juice_heater_v1_lb_hr
+        base_v1_demand = (juice_heaters.total_V1_steam_lb_hr
+                          + pan_floor.total_V1_steam_lb_hr + clar_juice_heater_v1_lb_hr)
+        v1_demand = base_v1_demand + (
+            max(SOLVED.get("v1_set_steam_demand", 0.0), 1.0) if v1_set_ids else 0.0
+        )
         v2_demand = juice_heaters.total_V2_steam_lb_hr + pan_floor.total_V2_steam_lb_hr
         v3_demand = juice_heaters.total_V3_steam_lb_hr + pan_floor.total_V3_steam_lb_hr
         v4_demand = juice_heaters.total_V4_steam_lb_hr + pan_floor.total_V4_steam_lb_hr
 
-        st.markdown("**Vapor Bleed Distribution** — only eligible consumers are listed for each grade "
-                    "(effect *k* of a set can only supply V*k*); this splits each grade's total demand "
-                    "(heaters + pans) across the Pre-Evaporator (V1 only) and the matching effect of "
-                    "each evaporator set.")
-        v1_default_pcts = {"Pre-Evaporator": 80.0}
-        for cname in v1_consumers:
-            if "Set 1" in cname:
-                v1_default_pcts[cname] = 13.0
-            elif "Set 2" in cname:
-                v1_default_pcts[cname] = 7.0
-        v1_share, v1_dist_df = vapor_dist_editor(1, v1_demand, v1_consumers, "v1_dist_editor", v1_default_pcts)
-        st.markdown(f"{"-"*270} % total {v1_dist_df.iloc[:,1].sum()}")
-        v2_share, v2_dist_df = vapor_dist_editor(2, v2_demand, v2_consumers, "v2_dist_editor")
-        st.markdown(f"{"-"*270} % total {v2_dist_df.iloc[:,1].sum()}")
-        v3_share, v3_dist_df = vapor_dist_editor(3, v3_demand, v3_consumers, "v3_dist_editor")
-        st.markdown(f"{"-"*270} % total {v3_dist_df.iloc[:,1].sum()}")
-        v4_share, v4_dist_df = vapor_dist_editor(4, v4_demand, v4_consumers, "v4_dist_editor")
-        st.markdown(f"{"-"*270} % total {v4_dist_df.iloc[:,1].sum()}")
-        share_by_grade = {1: v1_share, 2: v2_share, 3: v3_share, 4: v4_share}
+        st.markdown("**Vapor Bleed Distribution** — distribute each grade's heater and pan demand "
+                    "across the Pre-Evaporator (V1 only) and eligible sets. A set can bleed V*k* "
+                    "only when it has an effect after effect *k*. Each demanded grade must total 100%.")
+
+        set_names = [str(name) for name in sets_df["Name"]]
+        set_ids = st.session_state.evap_set_ids
+
+        def bleed_input(label, key, default, enabled, help_text=None):
+            enabled_key = f"{key}_enabled"
+            if not enabled:
+                st.session_state[key] = 0.0
+            elif key not in st.session_state or st.session_state.get(enabled_key) is False:
+                st.session_state[key] = default
+            st.session_state[enabled_key] = enabled
+            return st.number_input(
+                label, min_value=0.0, max_value=100.0, step=1.0,
+                key=key, disabled=not enabled, help=help_text,
+            )
+
+        grade_inputs = (
+            (1, v1_demand, (15.0, 5.0, 0.0)),
+            (2, v2_demand, (80.0, 15.0, 5.0)),
+            (3, v3_demand, (80.0, 15.0, 5.0)),
+            (4, v4_demand, (80.0, 15.0, 5.0)),
+        )
+        shares_by_grade = {}
+        delivered_by_grade = {}
+        invalid_grades = []
+        pre_bleed = 0.0
+        columns = st.columns(4)
+        for column, (grade, demand, weights) in zip(columns, grade_inputs):
+            sources = (["pre"] if grade == 1 and pre_active and demand > 0 else [])
+            sources += eligible_ids[grade] if demand > 0 else []
+            weight_by_id = {
+                set_id: weights[index] if index < len(weights) else 0.0
+                for index, set_id in enumerate(set_ids)
+            }
+            source_weights = [
+                80.0 if source == "pre" else weight_by_id[source]
+                for source in sources
+            ]
+            if sources and sum(source_weights) == 0:
+                source_weights = [1.0] * len(sources)
+            weight_total = sum(source_weights)
+            defaults_by_source = {}
+            for index, source in enumerate(sources):
+                defaults_by_source[source] = (
+                    round(100.0 - sum(defaults_by_source.values()), 2)
+                    if index == len(sources) - 1 else
+                    round(100.0 * source_weights[index] / weight_total, 2)
+                )
+
+            source_key = f"evap_bleed_sources_v{grade}"
+            previous_sources = st.session_state.get(source_key)
+            if previous_sources is not None and tuple(sources) != previous_sources and sources:
+                retained = {
+                    source: st.session_state.get(
+                        "Pre Bleed" if source == "pre" else f"Preview V{grade} set {source}",
+                        0.0,
+                    ) for source in sources
+                }
+                retained_total = sum(retained.values())
+                if retained_total > 0:
+                    normalized = {}
+                    for index, source in enumerate(sources):
+                        normalized[source] = (
+                            round(100.0 - sum(normalized.values()), 2)
+                            if index == len(sources) - 1 else
+                            round(100.0 * retained[source] / retained_total, 2)
+                        )
+                    for source, pct in normalized.items():
+                        key = "Pre Bleed" if source == "pre" else f"Preview V{grade} set {source}"
+                        st.session_state[key] = pct
+                        st.session_state[f"{key}_enabled"] = True
+            st.session_state[source_key] = tuple(sources)
+
+            shares_by_grade[grade] = {}
+            with column:
+                st.markdown(f"**% V{grade} Demand**")
+                if grade == 1:
+                    pre_pct = bleed_input(
+                        "Pre", "Pre Bleed", defaults_by_source.get("pre", 0.0),
+                        "pre" in sources,
+                    )
+                    total = pre_pct
+                    pre_bleed = demand * pre_pct / 100.0
+                else:
+                    st.space("large")  # Align set rows below the V1 Pre input.
+                    total = 0.0
+
+                for index, name in enumerate(set_names):
+                    set_id = set_ids[index]
+                    pct = bleed_input(
+                        name, f"Preview V{grade} set {set_id}",
+                        defaults_by_source.get(set_id, 0.0), set_id in sources,
+                        "Set is accepting V1; vapor bleeds are disabled for this set."
+                        if set_id in v1_set_ids else None,
+                    )
+                    total += pct
+                    if set_id in sources:
+                        shares_by_grade[grade][set_id] = demand * pct / 100.0
+
+                if demand <= 0:
+                    st.markdown(f"**No V{grade} Demand**")
+                else:
+                    if not sources:
+                        st.markdown(f":red[⚠ No V{grade} supplier available]")
+                    elif abs(total - 100.0) > 0.01:
+                        st.markdown(f"**Total**: {total:.2f} :red[⚠ Total must equal 100%]")
+                    else:
+                        st.markdown(f"**Total**: {total:.2f}")
+                    if not sources or abs(total - 100.0) > 0.01:
+                        invalid_grades.append(grade)
+            delivered_by_grade[grade] = sum(shares_by_grade[grade].values())
+            if grade == 1:
+                delivered_by_grade[grade] += pre_bleed
 
         if active_sets.empty:
             st.warning("No evaporator sets active — station will not be solved.")
@@ -1284,43 +1562,60 @@ def render_tab_evap():
         if should_resolve("evap"):
             mark_resolved("evap")
             try:
-                if pre_active:
-                    pre_bleed = v1_share("Pre-Evaporator")
-                    pre_3 = PreEvaporator(
-                        juice_in=SugarStream.copy(cj),
-                        supply_steam=EvaporatorSteam(P_psia=pre_pressure_psia),
-                        vapor_bleed_lb_per_hr=pre_bleed,
-                        area_ft2=pre_area,
-                        liquid_level_ft=pre_level,
-                        dessin_coefficient=pre_dessin,
+                if active_sets.empty:
+                    raise ValueError("Activate at least one evaporator set.")
+                if invalid_grades:
+                    grades = ", ".join(f"V{grade}" for grade in invalid_grades)
+                    raise ValueError(
+                        f"{grades} demand needs an eligible supplier and percentages totaling 100%."
                     )
-                    juice_to_sets = SugarStream.copy(pre_3.juice_out)
-                else:
-                    pre_3 = None
-                    juice_to_sets = SugarStream.copy(cj)
+                active_names = [str(name).strip() for name in active_sets["Name"]]
+                if any(not name for name in active_names) or len(set(active_names)) != len(active_names):
+                    raise ValueError("Active evaporator sets need unique, nonempty names.")
+                def solve_with_v1_demand(total_v1_demand):
+                    trial_pre_bleed = total_v1_demand * pre_pct / 100.0 if pre_active else 0.0
+                    trial_v1_shares = {
+                        set_id: total_v1_demand * st.session_state[f"Preview V1 set {set_id}"] / 100.0
+                        for set_id in eligible_ids[1]
+                    }
+                    if pre_active:
+                        trial_pre = PreEvaporator(
+                            juice_in=SugarStream.copy(cj),
+                            supply_steam=EvaporatorSteam(P_psia=pre_pressure_psia),
+                            vapor_bleed_lb_per_hr=trial_pre_bleed,
+                            area_ft2=pre_area,
+                            liquid_level_ft=pre_level,
+                            dessin_coefficient=pre_dessin,
+                        )
+                        juice_to_sets = SugarStream.copy(trial_pre.juice_out)
+                    else:
+                        trial_pre = None
+                        juice_to_sets = SugarStream.copy(cj)
 
-                set_configs = []
-                for _, row in active_sets.iterrows():
-                    areas = parse_floats(row["Effect Areas (ft², comma-sep)"])
-                    n_eff = len(areas)
-                    if n_eff < 1:
-                        raise ValueError(f"{row['Name']}: at least one effect area required")
-                    # bleeds[k] (0-indexed) is drawn off effect k+1, feeding header V(k+1).
-                    # The last effect never bleeds (its vapor goes to the condenser).
-                    bleeds = [share_by_grade[k + 1](row["Name"]) if (k + 1) in share_by_grade else 0.0
-                              for k in range(n_eff - 1)]
-                    set_configs.append({
-                        "name": row["Name"],
-                        "effect_areas_ft2": areas,
-                        "supply_steam_psia": row["Supply Steam (psia)"],
-                        "last_effect_psia": row["Last Effect (psia)"],
-                        "vapor_bleeds": bleeds,
-                        "dessin_coefficient": row["Dessin Coeff"],
-                        "liquid_level_ft": row["Liquid Level (ft)"],
-                    })
-
-                if set_configs:
-                    evap_station = solve_evaporator_sets_scipy(
+                    set_configs = []
+                    for set_id, row in zip(set_ids, set_rows):
+                        if not row["Active"]:
+                            continue
+                        areas = parse_floats(row["Effect Areas (ft², comma-sep)"])
+                        n_eff = len(areas)
+                        if n_eff < 1:
+                            raise ValueError(f"{row['Name']}: at least one effect area required")
+                        bleeds = [
+                            0.0 if set_id in v1_set_ids else
+                            (trial_v1_shares.get(set_id, 0.0) if grade == 1
+                             else shares_by_grade[grade].get(set_id, 0.0))
+                            for grade in range(1, n_eff)
+                        ]
+                        set_configs.append({
+                            "name": row["Name"],
+                            "effect_areas_ft2": areas,
+                            "supply_steam_psia": row["Supply Steam (psia)"],
+                            "last_effect_psia": row["Last Effect (psia)"],
+                            "vapor_bleeds": bleeds,
+                            "dessin_coefficient": row["Dessin Coeff"],
+                            "liquid_level_ft": row["Liquid Level (ft)"],
+                        })
+                    trial_sets = solve_evaporator_sets_scipy(
                         juice_brix=juice_to_sets.brix,
                         juice_purity=juice_to_sets.purity,
                         juice_flow_lb_per_hr=juice_to_sets.flow_lb_per_hr,
@@ -1332,13 +1627,106 @@ def render_tab_evap():
                         set_configs=set_configs,
                         verbose=False,
                     )
-                else:
-                    evap_station = []
+                    for evap, cfg in zip(trial_sets, set_configs):
+                        evap.steam_source = "V1" if cfg["name"] in v1_set_names else "Exhaust"
+                    v1_steam = sum(
+                        evap.supply_steam.flow_lb_per_hr
+                        for evap, cfg in zip(trial_sets, set_configs)
+                        if cfg["name"] in v1_set_names
+                    )
+                    return trial_pre, trial_sets, trial_pre_bleed, trial_v1_shares, v1_steam
 
-                v1_delivered = sum(v1_share(c) for c in v1_consumers)
-                v2_delivered = sum(v2_share(c) for c in v2_consumers)
-                v3_delivered = sum(v3_share(c) for c in v3_consumers)
-                v4_delivered = sum(v4_share(c) for c in v4_consumers)
+                v1_set_names = {
+                    row["Name"] for set_id, row in zip(set_ids, set_rows)
+                    if set_id in v1_set_ids
+                }
+                if v1_set_ids:
+                    trial_demand = max(v1_demand, base_v1_demand + 1.0)
+                    for _ in range(25):
+                        pre_3, evap_station, pre_bleed, trial_v1_shares, v1_set_steam = (
+                            solve_with_v1_demand(trial_demand)
+                        )
+                        solved_demand = base_v1_demand + v1_set_steam
+                        if abs(solved_demand - trial_demand) < 0.01:
+                            break
+                        trial_demand = 0.5 * trial_demand + 0.5 * solved_demand
+                    else:
+                        raise ValueError("V1-fed set steam demand did not converge.")
+                    v1_demand = solved_demand
+                else:
+                    pre_3, evap_station, pre_bleed, trial_v1_shares, v1_set_steam = (
+                        solve_with_v1_demand(v1_demand)
+                    )
+                shares_by_grade[1] = trial_v1_shares
+                delivered_by_grade[1] = pre_bleed + sum(trial_v1_shares.values())
+
+                # A V1-fed calandria needs enough V1 vapor at or above its
+                # manually entered supply pressure. Check cumulative capacity
+                # from the highest-pressure consumers down.
+                if v1_set_ids:
+                    active_evaps = {
+                        set_id: evap for set_id, evap in zip(
+                            (set_id for set_id, row in zip(set_ids, set_rows) if row["Active"]),
+                            evap_station,
+                        )
+                    }
+                    v1_sources = []
+                    if pre_3 is not None and pre_bleed > 0:
+                        v1_sources.append((pre_3.vapor_pressure_psia, pre_bleed))
+                    v1_sources.extend(
+                        (active_evaps[set_id].evaporator_list[0].vapor_pressure_psia, flow)
+                        for set_id, flow in trial_v1_shares.items() if flow > 0
+                    )
+                    for pressure in sorted(
+                        {active_evaps[set_id].supply_steam.P_psia for set_id in v1_set_ids},
+                        reverse=True,
+                    ):
+                        required = sum(
+                            active_evaps[set_id].supply_steam.flow_lb_per_hr
+                            for set_id in v1_set_ids
+                            if active_evaps[set_id].supply_steam.P_psia >= pressure
+                        )
+                        available = sum(flow for source_pressure, flow in v1_sources
+                                        if source_pressure >= pressure)
+                        if available + 1.0 < required:
+                            raise ValueError(
+                                f"V1-fed set pressure {pressure:.2f} psia requires "
+                                f"{required:,.0f} lb/hr, but only {available:,.0f} lb/hr "
+                                "of V1 vapor is available at that pressure or higher. "
+                                "Lower the set supply pressure or change V1 bleed distribution."
+                            )
+
+                v1_delivered = delivered_by_grade[1]
+                v2_delivered = delivered_by_grade[2]
+                v3_delivered = delivered_by_grade[3]
+                v4_delivered = delivered_by_grade[4]
+                source_columns = {}
+                used_columns = {"Grade", "Demand (lb/hr)", "Delivered (lb/hr)", "Pre"}
+                for index, (set_id, name) in enumerate(zip(set_ids, set_names), start=1):
+                    heading = name.strip() or f"Set {index}"
+                    if heading in used_columns:
+                        heading = f"{heading} ({index})"
+                    used_columns.add(heading)
+                    source_columns[set_id] = heading
+
+                vapor_summary_rows = []
+                for grade, demand, _ in grade_inputs:
+                    if grade == 1:
+                        demand = v1_demand
+                    row = {
+                        "Grade": f"V{grade}",
+                        "Demand (lb/hr)": demand,
+                        "Delivered (lb/hr)": delivered_by_grade[grade],
+                        "Pre": pre_bleed if grade == 1 and pre_active and demand > 0 else None,
+                    }
+                    for set_id, heading in source_columns.items():
+                        row[heading] = shares_by_grade[grade].get(set_id)
+                    vapor_summary_rows.append(row)
+                vapor_summary_df = pd.DataFrame(vapor_summary_rows)
+
+                evaporation_summary_df = evaporation_station_summary_table(
+                    pre_3, set_rows, evap_station
+                )
 
                 #pre_fig = None
                 #if pre_3 is not None:
@@ -1352,6 +1740,10 @@ def render_tab_evap():
 
                 SOLVED["pre_3"] = pre_3
                 SOLVED["evap_station"] = evap_station
+                SOLVED["evap_set_steam_sources"] = {
+                    row["Name"]: row["Steam Source"] for row in set_rows if row["Active"]
+                }
+                SOLVED["v1_set_steam_demand"] = v1_set_steam
                 #SOLVED["pre_pfd"] = pre_fig
                # SOLVED["evap_pfds"] = evap_figs
                 SOLVED["v1_demand"] = v1_demand
@@ -1362,21 +1754,23 @@ def render_tab_evap():
                 SOLVED["v2_delivered"] = v2_delivered
                 SOLVED["v3_delivered"] = v3_delivered
                 SOLVED["v4_delivered"] = v4_delivered
+                SOLVED["vapor_summary_df"] = vapor_summary_df
+                SOLVED["evaporation_summary_df"] = evaporation_summary_df
                 SOLVED["evap_ok"] = True
                 SOLVED["evap_error"] = None
             except Exception as exc:
                 SOLVED["pre_3"] = None
                 SOLVED["evap_station"] = []
+                SOLVED["evap_set_steam_sources"] = {}
+                SOLVED["v1_set_steam_demand"] = 0.0
+                SOLVED["vapor_summary_df"] = None
+                SOLVED["evaporation_summary_df"] = None
                 SOLVED["evap_ok"] = False
                 SOLVED["evap_error"] = str(exc)
 
         pre_3 = SOLVED.get("pre_3")
         evap_station = SOLVED.get("evap_station", [])
         evap_ok = SOLVED.get("evap_ok", False)
-        v1_delivered = SOLVED.get("v1_delivered", 0.0)
-        v2_delivered = SOLVED.get("v2_delivered", 0.0)
-        v3_delivered = SOLVED.get("v3_delivered", 0.0)
-        v4_delivered = SOLVED.get("v4_delivered", 0.0)
 
         if SOLVED.get("evap_error"):
             st.error(f"Evaporation failed to solve: {SOLVED['evap_error']}")
@@ -1385,53 +1779,22 @@ def render_tab_evap():
 
         if evap_ok:
             st.divider()
-            vapor_summary_df = pd.DataFrame(
-                [["V1", v1_demand, v1_delivered], ["V2", v2_demand, v2_delivered],
-                 ["V3", v3_demand, v3_delivered], ["V4", v4_demand, v4_delivered]],
-                columns=["Grade", "Demand (lb/hr)", "Delivered (lb/hr)"],
-            )
-            st.dataframe(vapor_summary_df, hide_index=True, use_container_width=True)
+            st.markdown("**Vapor Bleed Summary (lb/hr)**")
+            vapor_summary_df = SOLVED.get("vapor_summary_df")
+            if vapor_summary_df is not None:
+                display_dataframe(
+                    vapor_summary_df, hide_index=True, width="stretch",
+                    column_config={
+                        column: st.column_config.NumberColumn(format="%,.0f")
+                        for column in vapor_summary_df.columns if column != "Grade"
+                    },
+                )
 
-            if pre_3 is not None:
-                st.markdown(f"**Pre-Evaporator** — {pre_3.vapor_bleed_lb_per_hr:,.0f} lb/hr bleed, "
-                            f"{pre_3.exhaust_required_lb_per_hr:,.0f} lb/hr exhaust, "
-                            f"U ratio {pre_3.U_ratio:.3f}")
-                # st.pyplot(SOLVED.get("pre_pfd"), use_container_width=True)
-
-                st.markdown("**Pre-Evaporator — Streams**")
-                st.dataframe(pre_evaporator_streams_table(pre_3), hide_index=True,
-                             use_container_width=True)
-                st.markdown("**Pre-Evaporator — Performance**")
-                st.dataframe(pre_evaporator_performance_table(pre_3), hide_index=True,
-                             use_container_width=True)
-
-            evap_figs = SOLVED.get("evap_pfds", {})
-            for evap in evap_station:
-                syrup_out = evap.evaporator_list[-1].juice_side_out
-                st.markdown(f"**{evap.name}** — steam {evap.supply_steam.flow_lb_per_hr:,.0f} lb/hr, "
-                            f"syrup out {syrup_out.flow_lb_per_hr:,.0f} lb/hr @ {syrup_out.brix:.1f} Bx, "
-                            f"U ratio {evap.U_ratio_avg:.3f}")
-                if evap.name in evap_figs:
-                    st.pyplot(evap_figs[evap.name], use_container_width=True)
-
-                st.markdown(f"**{evap.name} — Summary**")
-                st.dataframe(evap_set_summary_table(evap), hide_index=True, use_container_width=True)
-                st.dataframe(evap_set_summary_metrics_table(evap), hide_index=True, use_container_width=True)
-
-                st.markdown(f"**{evap.name} — Effect Flows**")
-                st.dataframe(evap_set_effect_flows_table(evap), use_container_width=True)
-
-                st.markdown(f"**{evap.name} — Effect Conditions**")
-                st.dataframe(evap_set_effect_conditions_table(evap), use_container_width=True)
-
-                st.markdown(f"**{evap.name} — Energy Balance Per Effect**")
-                st.dataframe(evap_set_energy_balance_table(evap), hide_index=True, use_container_width=True)
-
-                st.markdown(f"**{evap.name} — Last Effect Condenser**")
-                st.dataframe(evap_set_condenser_table(evap), hide_index=True, use_container_width=True)
-
-                st.markdown(f"**{evap.name} — Condensate Return**")
-                st.dataframe(evap_set_condensate_table(evap), hide_index=True, use_container_width=True)
+            st.markdown("**Evaporation Summary**")
+            evaporation_summary_df = SOLVED.get("evaporation_summary_df")
+            if evaporation_summary_df is not None:
+                display_table(evaporation_summary_df.set_index("Unit"))
+                st.caption("Pre receives all clarified juice when active. Set percentages split the juice leaving Pre, or clarified juice when Pre is offline.")
 
             if evap_station:
                 summary_rows = [
@@ -1441,11 +1804,11 @@ def render_tab_evap():
                      evap.clean_condensate, evap.dirty_condensate)
                     for evap in evap_station
                 ]
-                st.dataframe(
+                display_dataframe(
                     pd.DataFrame(summary_rows, columns=["Set", "Steam (lb/hr)", "Syrup Out (lb/hr)",
-                                                         "Syrup Brix", "U Ratio", "Clean Condensate",
-                                                         "Dirty Condensate"]),
-                    use_container_width=True, hide_index=True,
+                                                         "Syrup Brix", "U Ratio", "Clean Condensate (lb/hr)",
+                                                         "Dirty Condensate (lb/hr)"]),
+                    width="stretch", hide_index=True,
                 )
 
 
@@ -1461,14 +1824,45 @@ def render_evap_pfds():
             kwargs["dpi"] = 300
         return unit.generate_pfd(show=False, **kwargs)
 
-    _pfd_button("Pre-Evaporator", "pre_3",
-                lambda: generate(pre_3),
-                pre_3 is not None, "Solve Evaporation with the Pre-Evaporator active first.",
-                display_dpi=200, embedded=True)
+    if not SOLVED.get("evap_ok", False):
+        return
+
+    if pre_3 is not None:
+        with st.expander("Pre-Evaporator - Details"):
+            st.markdown(f"{pre_3.vapor_bleed_lb_per_hr:,.0f} lb/hr bleed, "
+                        f"{pre_3.exhaust_required_lb_per_hr:,.0f} lb/hr exhaust, "
+                        f"U ratio {pre_3.U_ratio:.3f}")
+            _pfd_button("Pre-Evaporator", "pre_3", lambda: generate(pre_3),
+                        True, "", display_dpi=200, embedded=True)
+            st.markdown("**Streams**")
+            display_dataframe(pre_evaporator_streams_table(pre_3), hide_index=True,
+                         width="stretch")
+            st.markdown("**Performance**")
+            display_dataframe(pre_evaporator_performance_table(pre_3), hide_index=True,
+                         width="stretch")
+
     for evap in evap_station:
-        _pfd_button(evap.name, f"evap_{evap.name}",
-                    lambda evap=evap: generate(evap, pre_evap=pre_3),
-                    True, "", display_dpi=200, embedded=True)
+        with st.expander(f"{evap.name} - Details"):
+            syrup_out = evap.evaporator_list[-1].juice_side_out
+            st.markdown(f"Steam {evap.supply_steam.flow_lb_per_hr:,.0f} lb/hr, "
+                        f"syrup out {syrup_out.flow_lb_per_hr:,.0f} lb/hr @ {syrup_out.brix:.2f} Bx, "
+                        f"U ratio {evap.U_ratio_avg:.3f}")
+            _pfd_button(evap.name, f"evap_{evap.name}",
+                        lambda evap=evap: generate(evap, pre_evap=pre_3),
+                        True, "", display_dpi=200, embedded=True)
+            st.markdown("**Summary**")
+            display_dataframe(evap_set_summary_table(evap), hide_index=True, width="stretch")
+            display_dataframe(evap_set_summary_metrics_table(evap), hide_index=True, width="stretch")
+            st.markdown("**Effect Flows**")
+            display_dataframe(evap_set_effect_flows_table(evap), width="stretch")
+            st.markdown("**Effect Conditions**")
+            display_dataframe(evap_set_effect_conditions_table(evap), width="stretch")
+            st.markdown("**Energy Balance Per Effect**")
+            display_dataframe(evap_set_energy_balance_table(evap), hide_index=True, width="stretch")
+            st.markdown("**Last Effect Condenser**")
+            display_dataframe(evap_set_condenser_table(evap), hide_index=True, width="stretch")
+            st.markdown("**Condensate Return**")
+            display_dataframe(evap_set_condensate_table(evap), hide_index=True, width="stretch")
 
 
 with tab_evap:
@@ -1517,7 +1911,11 @@ def render_tab_steam():
                                 water_in_lb_hr=da_water_flow, vent_pct=da_vent_pct)
 
                 exhaust_for_Pre = pre_3.supply_steam.flow_lb_per_hr if pre_3 is not None else 0.0
-                exhaust_for_evaporators = sum(evap.supply_steam.flow_lb_per_hr for evap in evap_station)
+                steam_sources = SOLVED.get("evap_set_steam_sources", {})
+                exhaust_for_evaporators = sum(
+                    evap.supply_steam.flow_lb_per_hr for evap in evap_station
+                    if steam_sources.get(evap.name, "Exhaust") == "Exhaust"
+                )
                 exhaust_for_pans = pan_floor.total_exhaust_steam_lb_hr
                 clar_juice_heater_exhaust_lb_hr = (
                     clar_juice_heater.steam_required_lb_per_hr if clar_juice_heater.steam_type == 0 else 0.0
@@ -1560,8 +1958,8 @@ def render_tab_steam():
         steam_ok = SOLVED.get("steam_ok", False)
 
         if steam_ok:
-            st.dataframe(pd.DataFrame(exh_dict.items(), columns=["Item", "lb/hr"]),
-                         hide_index=True, use_container_width=True)
+            display_dataframe(pd.DataFrame(exh_dict.items(), columns=["Item", "lb/hr"]),
+                         hide_index=True, width="stretch")
 
             st.markdown("**Vapor Bleed Demand vs. Delivered** (set on the Evaporation tab)")
             vc_v1d, vc_v1x, vc_v2d, vc_v2x, vc_v3d, vc_v3x, vc_v4d, vc_v4x = SOLVED["vapor_check"]
@@ -1570,7 +1968,7 @@ def render_tab_steam():
                  ["V3", vc_v3d, vc_v3x], ["V4", vc_v4d, vc_v4x]],
                 columns=["Grade", "Demand (lb/hr)", "Delivered (lb/hr)"],
             )
-            st.dataframe(vapor_check_df, hide_index=True, use_container_width=True)
+            display_dataframe(vapor_check_df, hide_index=True, width="stretch")
 
             st.caption("See the Turbines & Boiler tab for live steam demand, exhaust availability, and "
                        "makeup steam, which build on the exhaust total computed here.")
@@ -1632,7 +2030,7 @@ def render_tab_turb():
             {"Name": "Knife 2", "HP per Ton Fiber/hr": 14.0, "Isentropic Eff (%)": 50.0},
             {"Name": "Knife 3", "HP per Ton Fiber/hr": 14.0, "Isentropic Eff (%)": 50.0},
         ])
-        knf_df = st.data_editor(knf_defaults, hide_index=True, use_container_width=True,
+        knf_df = st.data_editor(knf_defaults, hide_index=True, width="stretch",
                                  num_rows="dynamic", key="knf_editor")
 
         st.markdown("**Mill Turbines**")
@@ -1645,7 +2043,7 @@ def render_tab_turb():
              "Isentropic Eff (%)": 50.0}
             for i in range(mills.number_of_mills)
         ])
-        mill_df = st.data_editor(mill_defaults, hide_index=True, use_container_width=True,
+        mill_df = st.data_editor(mill_defaults, hide_index=True, width="stretch",
                                   num_rows="dynamic", key="mill_trb_editor")
 
         st.markdown("**Auxiliary Turbines** (fans, pumps, misc.)")
@@ -1667,7 +2065,7 @@ def render_tab_turb():
             {"Name": "BFW 3", "HP": 400.0, "Isentropic Eff (%)": 50.0},
             {"Name": "JCE 1", "HP": 400.0, "Isentropic Eff (%)": 50.0},
         ])
-        aux_df = st.data_editor(aux_defaults, hide_index=True, use_container_width=True,
+        aux_df = st.data_editor(aux_defaults, hide_index=True, width="stretch",
                                  num_rows="dynamic", key="aux_trb_editor")
 
         st.markdown("**Losses & Jets**")
@@ -1780,8 +2178,8 @@ def render_tab_turb():
             live_steam_total_lb_hr = SOLVED["live_steam_total_lb_hr"] + max(makeup_steam, 0.0)
             cached_aux_group_name = SOLVED.get("aux_group_name", aux_group_name)
 
-            st.dataframe(pd.DataFrame(live_steam_dict.items(), columns=["Item", "lb/hr"]),
-                         hide_index=True, use_container_width=True)
+            display_dataframe(pd.DataFrame(live_steam_dict.items(), columns=["Item", "lb/hr"]),
+                         hide_index=True, width="stretch")
 
             c1, c2, c3, c4 = st.columns(4)
             c1.metric("Total Live Steam Demand", f"{live_steam_total_lb_hr:,.0f} lb/hr")
@@ -1795,25 +2193,25 @@ def render_tab_turb():
                       f"{live_steam_total_lb_hr:,.0f} / {blrs.steam_availabe_lb_hr:,.0f} lb/hr")
 
             st.markdown("**Boiler — Parameters**")
-            st.dataframe(boiler_parameters_table(blrs), hide_index=True, use_container_width=True)
+            display_dataframe(boiler_parameters_table(blrs), hide_index=True, width="stretch")
             st.markdown("**Boiler — Feed Water / Steam**")
-            st.dataframe(boiler_streams_table(blrs), hide_index=True, use_container_width=True)
+            display_dataframe(boiler_streams_table(blrs), hide_index=True, width="stretch")
             st.markdown("**Boiler — Bagasse Fuel**")
-            st.dataframe(boiler_fuel_table(blrs), hide_index=True, use_container_width=True)
+            display_dataframe(boiler_fuel_table(blrs), hide_index=True, width="stretch")
             st.markdown("**Boiler — Performance**")
-            st.dataframe(boiler_performance_table(blrs), hide_index=True, use_container_width=True)
+            display_dataframe(boiler_performance_table(blrs), hide_index=True, width="stretch")
 
             st.markdown("**Cane Prep (Knife) Turbines — Output**")
-            st.dataframe(turbine_group_table(knf_trbs), hide_index=True, use_container_width=True)
-            # st.pyplot(SOLVED["knf_pfd"], use_container_width=True)
+            display_dataframe(turbine_group_table(knf_trbs), hide_index=True, width="stretch")
+            # st.pyplot(SOLVED["knf_pfd"], width="stretch")
 
             st.markdown("**Mill Turbines — Output**")
-            st.dataframe(turbine_group_table(mill_trbs), hide_index=True, use_container_width=True)
-            # st.pyplot(SOLVED["mill_pfd"], use_container_width=True)
+            display_dataframe(turbine_group_table(mill_trbs), hide_index=True, width="stretch")
+            # st.pyplot(SOLVED["mill_pfd"], width="stretch")
 
             st.markdown(f"**{cached_aux_group_name} — Output**")
-            st.dataframe(turbine_group_table(misc_trbs), hide_index=True, use_container_width=True)
-            # st.pyplot(SOLVED["misc_pfd"], use_container_width=True)
+            display_dataframe(turbine_group_table(misc_trbs), hide_index=True, width="stretch")
+            # st.pyplot(SOLVED["misc_pfd"], width="stretch")
         elif SOLVED.get("turb_error"):
             st.error(f"Turbines/Boiler failed to solve: {SOLVED['turb_error']}")
         else:
@@ -1874,21 +2272,21 @@ def render_tab_bagasse():
     report = bagasse_report_table(
         bagasse_from_mills_lb_hr, bagasse_burned_lb_hr, bulk_density_lb_ft3
     )
-    st.dataframe(
+    display_dataframe(
         report,
         hide_index=True,
         column_config={
             "Ton/hr": st.column_config.NumberColumn(format="%,.2f"),
-            "TPD": st.column_config.NumberColumn(format="%,.0f"),
+            "TPD": st.column_config.NumberColumn(format="%,.2f"),
             "lb/hr": st.column_config.NumberColumn(format="%,.0f"),
             "Assumed bulk density (lb/ft³)": st.column_config.NumberColumn(format="%.1f"),
             "Estimated volume (yd³/day)": st.column_config.NumberColumn(format="%,.0f"),
         },
     )
     if excess_lb_hr >= 0:
-        st.success(f"Estimated excess bagasse: {excess_lb_hr * 24 / 2000:,.0f} TPD")
+        st.success(f"Estimated excess bagasse: {excess_lb_hr * 24 / 2000:,.2f} TPD")
     else:
-        st.warning(f"Estimated bagasse deficit: {-excess_lb_hr * 24 / 2000:,.0f} TPD")
+        st.warning(f"Estimated bagasse deficit: {-excess_lb_hr * 24 / 2000:,.2f} TPD")
 
 
 with tab_bagasse:
@@ -1957,7 +2355,7 @@ def render_tab_cool():
             c1, c2, c3, c4 = st.columns(4)
             c1.metric("Total Vapor Condensed", f"{ctwrs.total_vapor_lb_hr:,.0f} lb/hr")
             c2.metric("Injection Water Demand", f"{ctwrs.total_injection_water_lb_hr:,.0f} lb/hr")
-            c3.metric("Delivered Water Temp", f"{ctwrs.delivered_water_temp_F:.1f} °F")
+            c3.metric("Delivered Water Temp", f"{ctwrs.delivered_water_temp_F:,.0f} °F")
             c4.metric("Makeup Required", f"{ctwrs.makeup_lb_hr:,.0f} lb/hr")
 
             c1, c2, c3 = st.columns(3)
@@ -1966,17 +2364,17 @@ def render_tab_cool():
             c3.metric("Surplus", f"{ctwrs.surplus_lb_hr:,.0f} lb/hr")
 
             st.markdown("**System Streams**")
-            st.dataframe(cooling_tower_streams_table(ctwrs), hide_index=True, use_container_width=True)
+            display_dataframe(cooling_tower_streams_table(ctwrs), hide_index=True, width="stretch")
 
             st.markdown(f"**Condenser Inventory** ({len(ctwrs.condensers)} condensers)")
-            st.dataframe(cooling_tower_condenser_table(ctwrs), hide_index=True, use_container_width=True)
+            display_dataframe(cooling_tower_condenser_table(ctwrs), hide_index=True, width="stretch")
 
             st.markdown("**Hot Water Return / Cooling Tower / System Balance**")
-            st.dataframe(cooling_tower_balance_table(ctwrs), hide_index=True, use_container_width=True)
+            display_dataframe(cooling_tower_balance_table(ctwrs), hide_index=True, width="stretch")
 
             st.subheader("Balance Check")
             bal_df = pd.DataFrame([ctwrs.balance_check])
-            st.dataframe(bal_df, use_container_width=True, hide_index=True)
+            display_dataframe(bal_df, width="stretch", hide_index=True)
         elif SOLVED.get("cool_error"):
             st.error(f"Cooling tower failed to solve: {SOLVED['cool_error']}")
         else:
@@ -2019,16 +2417,24 @@ def render_tab_cond():
         clar_juice_heater_condensate = flash_condensate(
             clar_juice_heater.steam_required_lb_per_hr, clar_juice_heater.hot_stream.T)
         clar_juice_heater_label = f"Clarified Juice Heater ({STEAM_TYPES[clar_juice_heater.steam_type]})"
+        steam_sources = SOLVED.get("evap_set_steam_sources", {})
 
         clean_condensate_dict = {
             "Pre-Evaporator": pre_3.clean_condensate if pre_3 is not None else 0.0,
-            "Evaporator Sets (Effect 1s)": sum(evap.clean_condensate for evap in evap_station),
+            "Evaporator Sets (Exhaust-fed Effect 1s)": sum(
+                evap.clean_condensate for evap in evap_station
+                if steam_sources.get(evap.name, "Exhaust") == "Exhaust"
+            ),
             "Pan Floor - Exhaust Pans": pan_floor.clean_condensate,
             "Juice Heaters - Exhaust Station": juice_heaters.clean_condensate,
             **({clar_juice_heater_label: clar_juice_heater_condensate}
                if clar_juice_heater.steam_type == 0 else {}),
         }
         dirty_condensate_dict = {
+            "Evaporator Sets (V1-fed Effect 1s)": sum(
+                evap.clean_condensate for evap in evap_station
+                if steam_sources.get(evap.name) == "V1"
+            ),
             "Evaporator Sets (Effects 2+)": sum(evap.dirty_condensate for evap in evap_station),
             "Pan Floor - V1-V4 Pans": pan_floor.dirty_condensate,
             "Juice Heaters - V1-V4 Station": juice_heaters.dirty_condensate,
@@ -2042,7 +2448,7 @@ def render_tab_cond():
             columns=["Source", "lb/hr"],
         )
         avail_df.insert(1, "Type", ["Clean"] * len(clean_condensate_dict) + ["Dirty"] * len(dirty_condensate_dict))
-        st.dataframe(avail_df, hide_index=True, use_container_width=True)
+        display_dataframe(avail_df, hide_index=True, width="stretch")
 
         # Wash water differs by boiling scheme — collect whichever centrifugals exist.
         # Use the scheme pan_floor was ACTUALLY solved with (not the live radio widget,
@@ -2083,9 +2489,12 @@ def render_tab_cond():
         for edits in st.session_state.get("condensate_demand_editor", {}).get("edited_rows", {}).values():
             edits.pop("Flow (lb/hr)", None)
         demand_df = st.data_editor(
-            demand_defaults, hide_index=True, use_container_width=True, num_rows="fixed",
+            demand_defaults, hide_index=True, width="stretch", num_rows="fixed",
             key="condensate_demand_editor", disabled=["Demand", "Flow (lb/hr)"],
-            column_config={"Method": st.column_config.SelectboxColumn(options=["blended", "cooled"])},
+            column_config={
+                "Method": st.column_config.SelectboxColumn(options=["blended", "cooled"]),
+                "Flow (lb/hr)": st.column_config.NumberColumn(format="%,.0f"),
+            },
         )
 
         gt1, gt2 = st.columns(2)
@@ -2139,11 +2548,11 @@ def render_tab_cond():
                  d.well_water_flow_lb_hr, d.condensate_pct, d.warning)
                 for d in condensate_balance.demands
             ]
-            st.dataframe(
+            display_dataframe(
                 pd.DataFrame(demand_rows, columns=["Demand", "Flow (lb/hr)", "Target Temp (°F)", "Method",
                                                     "Condensate (lb/hr)", "Well Water (lb/hr)",
                                                     "Condensate %", "Warning"]),
-                hide_index=True, use_container_width=True,
+                hide_index=True, width="stretch",
             )
         elif SOLVED.get("cond_error"):
             st.error(f"Condensate balance failed to solve: {SOLVED['cond_error']}")
@@ -2182,7 +2591,7 @@ def render_tab_dl():
     makeup_steam = SOLVED.get("makeup_steam", 0.0)
     ctwrs = SOLVED.get("ctwrs")
     condensate_balance = SOLVED.get("condensate_balance")
-    if st.button("Build workbook", use_container_width=True):
+    if st.button("Build workbook", width="stretch"):
         wb = new_workbook()
         mills.to_excel(wb)
         clar.to_excel(wb)
@@ -2234,7 +2643,7 @@ def render_tab_dl():
             data=st.session_state["workbook_bytes"],
             file_name=excel_filename,
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            use_container_width=True,
+            width="stretch",
         )
 
 with tab_dl:

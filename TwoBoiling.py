@@ -52,7 +52,7 @@ class TwoBoiling:
                 c_remelt_brix: float = 65,
                 injection_water_temp_F: float = 90,
                 condenser_leg_temp_drop_F: float = 5,
-                iterations: int = 20,
+                iterations: int = 100,  # recycled C magma needs more than 20 passes to close
                 ):
         """The flow of a Two Boiling shceme
         Syrup, C magma footing, C magma remelt, and top off A molasses --> A pans
@@ -148,7 +148,7 @@ class TwoBoiling:
             name=config.name,
         )
 
-    def _solve(self, iterations: int = 20):
+    def _solve(self, iterations: int = 100):
         # Dummy initial magma footings — zero flow so they don't distort the first A/B pan solve.
         # are placeholders only; the loop replaces them before they matter.
         c_magma_A_pans = SugarStream(brix=self.c_magma_brix, purity=80, flow_lb_per_hr=0, temp_deg_F=130)

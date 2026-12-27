@@ -572,6 +572,7 @@ class EvaporatorSet:
             fmts=["@", "#,##0", "0.00", "0.0"],
         )
         sw.row("Steam pressure", convert_psia_to_psig(self.supply_steam.P_psia), "psig")
+        sw.row("Steam source", getattr(self, "steam_source", "Exhaust"), "")
         sw.row("Last effect vacuum", convert_psia_to_inHgVac(self.last_effect_pressure_psia), '"Hg')
         sw.row("Avg U ratio (calc/Dessin)", self.U_ratio_avg, "", fmt="0.000")
 
@@ -642,8 +643,12 @@ class EvaporatorSet:
                "demand - it is re-solved there at the delivered water temp.", "")
 
         sw.section(f"{self.name} — CONDENSATE RETURN")
-        sw.row("Clean condensate", self.clean_condensate, "lb/hr", fmt="#,##0")
-        sw.row("Dirty condensate", self.dirty_condensate, "lb/hr", fmt="#,##0")
+        first_effect_label = (
+            "Clean condensate" if getattr(self, "steam_source", "Exhaust") == "Exhaust"
+            else "V1 condensate"
+        )
+        sw.row(first_effect_label, self.clean_condensate, "lb/hr", fmt="#,##0")
+        sw.row("Other effect condensate", self.dirty_condensate, "lb/hr", fmt="#,##0")
         sw.row("Total condensate", self.clean_condensate + self.dirty_condensate, "lb/hr", fmt="#,##0")
         if self.recover_condensate_flash:
             sw.row("Flash vapor recovered to next effect", self.total_condensate_flash_recovered, "lb/hr", fmt="#,##0")

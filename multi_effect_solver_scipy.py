@@ -74,10 +74,53 @@ def solve_evaporator_sets_scipy(
     list[EvaporatorSetSciPy]
         Solved set objects, in set_configs order. Call .neat_display() on any of
         them for the full effect-by-effect breakdown.
+
+    Raises
+    ------
+    ValueError
+        If inputs are nonphysical or the final solution fails balance and
+        pressure-profile checks.
     """
     start = time()
     n_sets = len(set_configs)
     set_names = [cfg.get("name", f"Set {i + 1}") for i, cfg in enumerate(set_configs)]
+    if n_sets == 0:
+        raise ValueError("Activate at least one evaporator set.")
+    if not np.isfinite(target_brix_out) or not juice_brix < target_brix_out < 100:
+        raise ValueError("Target syrup brix must exceed inlet juice brix and remain below 100.")
+    for name, cfg in zip(set_names, set_configs):
+        areas = cfg["effect_areas_ft2"]
+        steam_psia = cfg["supply_steam_psia"]
+        last_psia = cfg["last_effect_psia"]
+        if len(areas) == 0 or any(not np.isfinite(area) or area <= 0 for area in areas):
+            raise ValueError(f"{name}: effect areas must all be positive.")
+        if not np.isfinite(steam_psia) or not np.isfinite(last_psia) or last_psia <= 0 or steam_psia <= last_psia:
+            raise ValueError(f"{name}: supply steam pressure must exceed last-effect pressure.")
+
+    def validate_solutions(solved_sets):
+        """Do not publish an unconverged or physically impossible juice split."""
+        for evap in solved_sets:
+            out = evap.evaporator_list[-1].juice_side_out
+            flows = [evap.juice_in.flow_lb_per_hr, out.flow_lb_per_hr,
+                     evap.supply_steam.flow_lb_per_hr, evap.U_ratio_avg]
+            if any(not np.isfinite(value) or value <= 0 for value in flows):
+                raise ValueError(f"{evap.name}: evaporator solve produced invalid flows or U ratio.")
+            if not np.isfinite(out.brix) or abs(out.brix - evap.target_brix_out) > 0.05:
+                raise ValueError(f"{evap.name}: evaporator solve missed the target syrup brix.")
+            previous_pressure = evap.supply_steam.P_psia
+            for effect in evap.evaporator_list:
+                if (not np.isfinite(effect.vapor_pressure_psia)
+                        or effect.vapor_pressure_psia >= previous_pressure
+                        or not np.isfinite(effect.delta_T_juice_steam)
+                        or effect.delta_T_juice_steam <= 0
+                        or not np.isfinite(effect.juice_side_out.flow_lb_per_hr)
+                        or effect.juice_side_out.flow_lb_per_hr <= 0
+                        or not np.isfinite(effect.calandria_side.flow_lb_per_hr)
+                        or effect.calandria_side.flow_lb_per_hr <= 0
+                        or not np.isfinite(effect.vapor_out.flow_lb_per_hr)
+                        or effect.vapor_out.flow_lb_per_hr < 0):
+                    raise ValueError(f"{evap.name}: evaporator solve produced an invalid effect profile.")
+                previous_pressure = effect.vapor_pressure_psia
 
     # ── 1. Clarified juice feed ───────────────────────────────────────────
     clarified_juice = SugarStream(
@@ -132,6 +175,7 @@ def solve_evaporator_sets_scipy(
     if n_sets == 1:
         sets[0].juice_in.flow_lb_per_hr = juice_flow_lb_per_hr
         sets[0].adjust_pressure_profile_scipy()
+        validate_solutions(sets)
         if verbose:
             print(f"\nSingle set -- no balancing needed  ({(time()-start)*1000:.1f} ms)")
         return sets
@@ -156,21 +200,22 @@ def solve_evaporator_sets_scipy(
     if bounded:
         from scipy.optimize import least_squares
         sol = least_squares(residuals, fracs0[:-1], bounds=(0.0, 1.0))
-        success, x = sol.success, sol.x
+        x = sol.x
         nfev = sol.nfev
     else:
         sol = root(residuals, fracs0[:-1], method=method, tol=1e-4)
-        success, x = sol.success, sol.x
+        x = sol.x
         nfev = sol.nfev
 
     residuals(x)                                      # leave sets in converged state
     fracs = np.append(x, 1.0 - x.sum())
 
-    if not success:
-        print(f"[solve_evaporator_sets_scipy] outer solve did not converge: {sol.message}")
-    if np.any(fracs < 0):
-        print(f"[solve_evaporator_sets_scipy] warning: negative fraction {fracs} "
-              f"-- retry with bounded=True")
+    if (not np.all(np.isfinite(fracs)) or np.any(fracs <= 0)
+            or np.any(fracs >= 1)):
+        raise ValueError(f"Evaporator juice distribution is invalid: {fracs}.")
+    if not np.all(np.isfinite(sol.fun)) or np.max(np.abs(sol.fun)) > 0.001:
+        raise ValueError(f"Evaporator juice distribution did not converge: {sol.message}")
+    validate_solutions(sets)
 
     # ── 5. Summary ────────────────────────────────────────────────────────
     if verbose:

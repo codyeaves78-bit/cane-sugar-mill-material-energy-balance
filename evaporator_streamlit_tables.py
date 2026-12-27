@@ -15,6 +15,71 @@ def _fmt(df, cols=None):
     return df
 
 
+def evaporation_station_summary_table(pre, set_rows, evap_station) -> pd.DataFrame:
+    """Summarize the solved pre-evaporator and configured sets side by side."""
+    labels = [
+        "Juice Type Entering", "% of Juice", "lb / hr Juice",
+        "Brix of Juice In", "lb / hr of Syrup Exiting (Juice for Pre)",
+        "Brix of Juice / Syrup Exiting", "Supply Steam Source", "Supply Steam Required",
+        "Total Evaporation", "Injection Water (GPM)",
+        "Supply Steam psig", 'Last Effect Vacuum "Hg',
+        "Number of Effects", "Pressure Profile (psia, | sep)",
+        "Effect Areas (ft², | sep)", "Brix Profile - Exiting (| sep)",
+        "U calc values (| sep)",
+        "U dessin Values (| sep)",
+    ]
+    columns = {"Unit": labels}
+
+    def number(value):
+        return f"{value:,.2f}"
+
+    def whole(value):
+        return f"{value:,.0f}"
+
+    if pre is None:
+        columns["Pre"] = [""] * len(labels)
+    else:
+        columns["Pre"] = [
+            "Clarified", number(100.0), whole(pre.juice_in.flow_lb_per_hr),
+            number(pre.juice_in.brix), whole(pre.juice_out.flow_lb_per_hr),
+            number(pre.juice_out.brix), "Exhaust", whole(pre.supply_steam.flow_lb_per_hr),
+            whole(pre.juice_in.flow_lb_per_hr - pre.juice_out.flow_lb_per_hr), "",
+            number(convert_psia_to_psig(pre.supply_steam.P_psia)), "", "1",
+            number(pre.vapor_pressure_psia), whole(pre.area_ft2),
+            number(pre.juice_out.brix),
+            whole(pre.U_calc), whole(pre.dessin_U),
+        ]
+
+    feed_total = sum(evap.juice_in.flow_lb_per_hr for evap in evap_station)
+    solved_sets = iter(evap_station)
+    for index, row in enumerate(set_rows, start=1):
+        evap = next(solved_sets) if row["Active"] else None
+        if evap is None:
+            columns[f"Set {index}"] = [""] * len(labels)
+            continue
+        effects = evap.evaporator_list
+        syrup_out = effects[-1].juice_side_out
+        joined = lambda values, fmt: " | ".join(fmt(value) for value in values)
+        columns[f"Set {index}"] = [
+            "Pre Evap Concentrate" if pre is not None else "Clarified",
+            number(100.0 * evap.juice_in.flow_lb_per_hr / feed_total) if feed_total else "",
+            whole(evap.juice_in.flow_lb_per_hr), number(evap.juice_in.brix),
+            whole(syrup_out.flow_lb_per_hr), number(syrup_out.brix),
+            row.get("Steam Source", "Exhaust"),
+            whole(evap.supply_steam.flow_lb_per_hr),
+            whole(evap.juice_in.flow_lb_per_hr - syrup_out.flow_lb_per_hr),
+            whole(evap.condenser.injection_water_flow_lb_hr / 500.4),
+            number(convert_psia_to_psig(evap.supply_steam.P_psia)),
+            number(convert_psia_to_inHgVac(evap.last_effect_pressure_psia)),
+            str(len(effects)), joined((effect.vapor_pressure_psia for effect in effects), number),
+            joined((effect.area_ft2 for effect in effects), whole),
+            joined((effect.juice_side_out.brix for effect in effects), number),
+            joined((effect.heat_xfer_U for effect in effects), whole),
+            joined((effect.dessin_U for effect in effects), whole),
+        ]
+    return pd.DataFrame(columns)
+
+
 # ---------------------------------------------------------------------------
 # Pre-Evaporator
 # ---------------------------------------------------------------------------
@@ -160,9 +225,14 @@ def evap_set_condenser_table(evap) -> pd.DataFrame:
 
 
 def evap_set_condensate_table(evap) -> pd.DataFrame:
+    first_effect_source = getattr(evap, "steam_source", "Exhaust")
+    first_effect_label = (
+        "Clean condensate (lb/hr)" if first_effect_source == "Exhaust"
+        else "V1 condensate (lb/hr)"
+    )
     rows = [
-        ("Clean condensate (lb/hr)", evap.clean_condensate),
-        ("Dirty condensate (lb/hr)", evap.dirty_condensate),
+        (first_effect_label, evap.clean_condensate),
+        ("Other effect condensate (lb/hr)", evap.dirty_condensate),
         ("Total condensate (lb/hr)", evap.clean_condensate + evap.dirty_condensate),
     ]
     df = pd.DataFrame(rows, columns=["Metric", "Value"])

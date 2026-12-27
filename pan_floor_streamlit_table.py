@@ -16,6 +16,67 @@ COLUMNS = [
 DISPLAY_COLUMNS = [c for c in COLUMNS if c not in ("Section", "Entering, Leaving, Internal")]
 
 
+def station_detail_tables(rows):
+    """Return ordered equipment tables for each pan/centrifugal station."""
+    stations = {}
+    for row in rows:
+        section = row["Section"]
+        if section == "Grain Pans":
+            station, equipment = "Grain", "Pans"
+        elif " Station - " in section:
+            station, equipment = section.split(" Station - ", 1)
+        else:
+            continue
+        stations.setdefault(station, {}).setdefault(equipment, []).append(row)
+
+    columns = [
+        "Stream", "lb/hr", "Brix", "Pol", "Purity", "lb Brix/hr", "lb Pol/hr",
+        "Cubic Ft/hr", "Specific Gravity", "Temperature (°F)",
+    ]
+    tables = {}
+    for station, equipment_groups in stations.items():
+        tables[station] = {}
+        for equipment, streams in equipment_groups.items():
+            tables[station][equipment] = {}
+            for direction in (ENTERING, LEAVING, INTERNAL):
+                directed = [row for row in streams if row["Entering, Leaving, Internal"] == direction]
+                if not directed:
+                    continue
+                display_rows = []
+                for row in directed:
+                    display_rows.append({
+                        "Stream": row["Stream"],
+                        "lb/hr": f'{row["Flow lb/hr"]:,.0f}',
+                        "Brix": "" if row["Brix %"] is None else f'{row["Brix %"]:,.2f}',
+                        "Pol": "" if row["Pol %"] is None else f'{row["Pol %"]:,.2f}',
+                        "Purity": "" if row["Purity"] is None else f'{row["Purity"]:,.2f}',
+                        "lb Brix/hr": f'{row["Brix lb/hr"]:,.0f}',
+                        "lb Pol/hr": f'{row["Pol lb/hr"]:,.0f}',
+                        "Cubic Ft/hr": "" if row["Cu Ft./hr"] is None else f'{row["Cu Ft./hr"]:,.0f}',
+                        "Specific Gravity": "" if row["Specific Gravity"] is None else f'{row["Specific Gravity"]:,.2f}',
+                        "Temperature (°F)": "" if row["Temperature"] is None else f'{row["Temperature"]:,.2f}',
+                    })
+                tables[station][equipment][direction] = pd.DataFrame(
+                    display_rows, columns=columns
+                ).fillna("")
+    return tables
+
+
+def station_operating_summary_table(pan_floor, station):
+    """Operating conditions for the pan associated with a station."""
+    pan = next(p for p in pan_floor._pans if _grade(p.name, "Pans") == station)
+    condenser = next(cond for name, cond in pan_floor.pan_condensers if name == pan.name)
+    return pd.DataFrame([{
+        'Pan Vacuum ("Hg)': f"{pan.inches_vacuum:,.2f}",
+        "Calandria Pressure (psia)": f"{pan.calandria_pressure_psia:,.2f}",
+        "Steam Consumption (lb/hr)": f"{pan.steam_flow_lb_hr:,.0f}",
+        "Injection Water Required (GPM)": f"{condenser.injection_water_flow_lb_hr / 500.4:,.0f}",
+        "Heating Surface (ft²)": f"{pan.heating_surface_ft2:,.0f}",
+        "U (BTU/hr·ft²·°F)": f"{pan.U_btu_hr_ft2_F:,.2f}",
+        "Supersaturation": f"{pan.supersaturation:,.2f}",
+    }])
+
+
 def simplify_output_rows(rows):
     """Keep each physical stream once while retaining distinct split and process streams."""
     result = []
@@ -484,32 +545,25 @@ def massecuite_summary_table(pan_floor, cane_tpd) -> pd.DataFrame:
     def _col(ft3_hr, brix, purity, specific_gravity):
         ft3_day = ft3_hr * 24
         ft3_ton_cane = ft3_day / cane_tpd if cane_tpd else 0.0
-        return [f"{ft3_day:,.2f}", f"{ft3_ton_cane:,.2f}",
-                f"{brix:,.2f}", f"{purity:,.2f}", f"{specific_gravity:,.3f}"]
+        return [f"{ft3_day:,.0f}", f"{ft3_ton_cane:,.2f}",
+                f"{brix:,.2f}", f"{purity:,.2f}", f"{specific_gravity:,.2f}"]
 
     data = {}
     total_ft3_hr = 0.0
-    total_flow = 0.0
-    total_solids = 0.0
-    total_pol = 0.0
     for pan in pan_floor._pans:
         grade = _grade(pan.name, "Pans")
         flow = pan.massecuite_flow_lb_hr
         masse = pan.massecuite
         ft3_hr = flow / masse.density
-        total_ft3_hr += ft3_hr
-        total_flow += flow
-        solids = flow * masse.masse_brix / 100
-        total_solids += solids
-        total_pol += solids * masse.masse_purity / 100
+        if grade != "Grain":
+            total_ft3_hr += ft3_hr
         data[f"{grade} Massecuite"] = _col(
             ft3_hr, masse.masse_brix, masse.masse_purity, masse.density / 62.4)
-    data["Total"] = _col(
-        total_ft3_hr,
-        total_solids / total_flow * 100 if total_flow else 0.0,
-        total_pol / total_solids * 100 if total_solids else 0.0,
-        total_flow / total_ft3_hr / 62.4 if total_ft3_hr else 0.0,
-    )
+    data["Total (Grain not included)"] = [
+        f"{total_ft3_hr * 24:,.0f}",
+        f"{total_ft3_hr * 24 / cane_tpd:,.2f}" if cane_tpd else "0.00",
+        "None", "None", "None",
+    ]
     return pd.DataFrame(data, index=["Cubic Ft / Day", "Cubic Ft / Ton Cane",
                                      "Brix %", "Purity %", "Specific Gravity"])
 
@@ -520,17 +574,17 @@ def steam_consumption_table(pan_floor) -> pd.DataFrame:
     for pan in pan_floor._pans:
         rows.append({
             "Pan": pan.name,
-            "Steam Used (lb/hr)": f"{pan.steam_flow_lb_hr:,.2f}",
+            "Steam Used (lb/hr)": f"{pan.steam_flow_lb_hr:,.0f}",
             "Steam Type": STEAM_TYPE_LABELS.get(pan.steam_type, str(pan.steam_type)),
             "Steam Pressure (psia)": f"{pan.calandria_pressure_psia:,.2f}",
             "Steam Temp (°F)": f"{pan.calandria_T_sat_F:,.2f}",
             "Steam hfg (BTU/lb)": f"{pan.h_fg_calandria:,.2f}",
             "Massecuite Temp (°F)": f"{pan.massecuite.massecuite_temp:,.2f}",
-            "Vapor Evaporated (lb/hr)": f"{pan.water_evaporated_lb_hr:,.2f}",
+            "Vapor Evaporated (lb/hr)": f"{pan.water_evaporated_lb_hr:,.0f}",
             "Vapor Temp (°F)": f"{pan.massecuite.water_bp_surface:,.2f}",
             "Vapor Pressure (psia)": f"{pan.massecuite.vapor_pressure_psia:,.2f}",
             "Vapor hfg (BTU/lb)": f"{pan.h_fg_vapor:,.2f}",
-            "Heating Surface (ft²)": f"{pan.heating_surface_ft2:,.2f}",
+            "Heating Surface (ft²)": f"{pan.heating_surface_ft2:,.0f}",
             "U (Btu/hr·ft²·°F)": f"{pan.U_btu_hr_ft2_F:,.2f}",
         })
     return pd.DataFrame(rows).set_index("Pan").T
