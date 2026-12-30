@@ -556,11 +556,12 @@ def render_tab_heat():
         with ph6:
             group_1_split = st.number_input(label="Split%", value=75.0, max_value=100.0, min_value=0.0, step=5.0, key="prim_split")
         with ph7:
-            group_1_Tout = st.number_input(
-            f"Exit temp (°F) 🔒", value=float(juice_T_out), step=1.0,
-            disabled=True, help="Fixed to the sidebar's \"Limed juice hot temp (°F)\" input.",
-            key="prim_temp_out",
+            st.number_input(
+                f"Exit temp (°F) 🔒", value=float(juice_T_out), step=1.0,
+                disabled=True, help="Fixed to the sidebar's \"Limed juice hot temp (°F)\" input.",
+                key=f"prim_temp_out_{juice_T_out}",
             )
+            group_1_Tout = juice_T_out
 
         # Second Row
         sh1, sh2, sh3, sh4, sh5, sh6, sh7 = st.columns(7)
@@ -577,11 +578,12 @@ def render_tab_heat():
         with sh6:
             group_2_split = st.number_input(label="Split%", value=25.0, max_value=100.0, min_value=0.0, step=5.0, key='sec_split')
         with sh7:
-            group_2_Tout = st.number_input(
+            st.number_input(
                 f"Exit temp (°F) 🔒", value=float(juice_T_out), step=1.0,
                 disabled=True, help="Fixed to the sidebar's \"Limed juice hot temp (°F)\" input.",
-                key="secondary_temp_out",
+                key=f"secondary_temp_out_{juice_T_out}",
             )
+            group_2_Tout = juice_T_out
 
     else:
 
@@ -603,11 +605,12 @@ def render_tab_heat():
         group_2_U = hc4.number_input(label="U (Btu/hr·ft²·°F)", value=220.0, min_value=1.0, max_value=2000.0, step=10.0, key="series_U_2")
         group_2_A = hc5.number_input(label="Area (ft2)", value=5000.0, min_value=1.0, max_value=10_000_000.0, step=100.0, key="series_A_2")
         hc6.number_input(label="Split% 🔒", value=100.0, disabled=True, key="series_split_2")
-        group_2_Tout = hc7.number_input(
+        hc7.number_input(
             f"Exit temp (°F) 🔒", value=float(juice_T_out), step=1.0,
             disabled=True, help="Fixed to the sidebar's \"Limed juice hot temp (°F)\" input.",
-            key="series_temp_2",
+            key=f"series_temp_2_{juice_T_out}",
         )
+        group_2_Tout = juice_T_out
 
     st.divider()
     st.subheader("Clarified Juice Heater")
