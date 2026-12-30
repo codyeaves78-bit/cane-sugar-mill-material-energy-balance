@@ -81,6 +81,17 @@ class RateTableDisplayTests(unittest.TestCase):
                              "Value": [1234.56, "1.235"]})
         self.assertEqual(format_rate_table(rows)["Value"].tolist(), ["1,235", "1.24"])
 
+    def test_specific_heat_keeps_two_decimals_despite_fahrenheit_unit(self):
+        rows = pd.DataFrame({
+            "Metric": ["Juice cp (Btu/lb·°F)", "Syrup cp", "Specific heat (BTU/lb·°F)"],
+            "Heater 1": ["0.9271", 0.834, 0.9964],
+        })
+        self.assertEqual(format_rate_table(rows)["Heater 1"].tolist(),
+                         ["0.93", "0.83", "1.00"])
+
+        columns = pd.DataFrame({"Juice cp (Btu/lb·°F)": [0.9271]})
+        self.assertEqual(format_rate_table(columns).iat[0, 0], "0.93")
+
 
 if __name__ == "__main__":
     unittest.main()

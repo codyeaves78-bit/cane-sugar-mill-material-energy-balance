@@ -13,6 +13,7 @@ _POUNDS_PER_HOUR = re.compile(r"\blb\s*(?:[a-z]+\s*)?/\s*hr\b|lb_per_hr")
 _TONS_PER_TIME = re.compile(r"tpd|tph|tons?\s*/\s*(?:day|hr)|tons?\s+per\s+(?:day|hour)")
 _COMPOSITION_PERCENT = re.compile(r"\b(?:brix|pol|purity)\b|%\s*on\s*cane")
 _SPECIFIC_GRAVITY = re.compile(r"\bspecific gravity\b")
+_SPECIFIC_HEAT = re.compile(r"\bcp\b|\bspecific heat\b")
 _WHOLE_NUMBER = re.compile(
     r"latent heat|\bh_?fg\b|\bgpm\b|\btemp(?:erature)?\b|°\s*[fc]\b|"
     r"heating surface|\b(?:cubic|cu)\s*ft\.?\s*/\s*hr\b|\bft[³3]\s*/\s*hr\b|"
@@ -30,6 +31,8 @@ def _precision(label):
     if _COMPOSITION_PERCENT.search(label):
         return 2
     if _SPECIFIC_GRAVITY.search(label):
+        return 2
+    if _SPECIFIC_HEAT.search(label):
         return 2
     if _WHOLE_NUMBER.search(label):
         return 0

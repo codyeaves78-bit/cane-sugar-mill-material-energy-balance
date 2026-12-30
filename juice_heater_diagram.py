@@ -91,7 +91,7 @@ def plot_juice_heating_station(st, show: bool = True, save_path: str = None,
                 f'Temp: {stream.temp_deg_F:.1f}\u00b0F')
         if detailed:
             text += (f'\nBrix: {stream.brix:.2f}%\n'
-                     f'Cp: {stream.cp_btu_per_lb_deg_F:.4f} BTU/(lb\u00b7\u00b0F)')
+                     f'Cp: {stream.cp_btu_per_lb_deg_F:.2f} BTU/(lb\u00b7\u00b0F)')
         lbl(x, y, text, color=JC, ha=ha, va=va)
 
     steam_tag0 = (2 * n + 3) if st.mode == 'parallel' else (n + 2)
