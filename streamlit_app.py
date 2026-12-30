@@ -336,6 +336,10 @@ with st.sidebar:
     
 if solve_clicked:
     st.session_state.solve_gen += 1
+    # Start a fresh result set: skipped/failed stages must not expose objects
+    # or diagrams from an earlier successful solve.
+    SOLVED.clear()
+    PFD_CACHE.clear()
     for stage in ("heat", "pan", "evap", "steam", "turb", "cool", "cond"):
         SOLVED[f"{stage}_ok"] = False
     st.session_state.pop("workbook_bytes", None)
@@ -584,6 +588,12 @@ def render_tab_heat():
                 key=f"secondary_temp_out_{juice_T_out}",
             )
             group_2_Tout = juice_T_out
+
+        split_total = group_1_split + group_2_split
+        st.markdown(f"**Total juice split: {split_total:.2f}%**")
+        if round(split_total, 2) != 100.00:
+            st.warning("The parallel heater splits must add up to 100.00%. "
+                       "Adjust the Split% values before solving.")
 
     else:
 
